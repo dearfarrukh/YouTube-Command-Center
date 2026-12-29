@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, Clock3, UserRoundPlus, DollarSign } from "lucide-react";
 import {
   session,
-  scopesOK,
+  grantIssue,
   eligible,
   basic,
   money,
@@ -122,18 +122,15 @@ export function Live(props: Props) {
             ),
           callback: async (grant) => {
             if (key !== attempt.current) return;
-            if (!scopesOK(grant, paid)) {
-              fail(
-                "Authorization failed. Missing, expired or unexpected access grant.",
-              );
+            const issue = grantIssue(grant, paid);
+            if (issue) {
+              fail(issue);
               return;
             }
-            const a = session(grant, () => {
-              if (key === attempt.current)
-                clear(
-                  "Access expired, denied or channel mismatch. Reconnect with LEVEL 3D.",
-                );
-            });
+            msg(
+              "Read-only scopes verified. Checking the authorized channel ID…",
+            );
+            const a = session(grant, fail);
             api.current = a;
             try {
               const found = await a.discover();
@@ -200,7 +197,7 @@ export function Live(props: Props) {
       {message && <article role="status">{message}</article>}
       {!identity ? (
         <article>
-          <h2>Google authorization · Phase 2 test</h2>
+          <h2>Google authorization · Phase 2.1</h2>
           <p>
             Use the approved Google account for YouTube Command Center. Confirm
             the channel before loading any statistics. This session stays in
@@ -261,8 +258,9 @@ export function Live(props: Props) {
             {identity.id}
           </p>
           <p>
-            Compare this ID with YouTube Studio. Only continue if it belongs to
-            your LEVEL 3D channel.
+            The ID matches the configured LEVEL 3D channel. Compare it with
+            YouTube Studio. Only continue if it belongs to your LEVEL 3D
+            channel.
           </p>
           <button className="primary" onClick={confirm} disabled={busy}>
             Confirm LEVEL 3D
