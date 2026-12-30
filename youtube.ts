@@ -107,7 +107,7 @@ function reason(body: any) {
 }
 type Channel = {
   id: string;
-  snippet: { title: string; customUrl?: string; publishedAt?:string };
+  snippet: { title: string; customUrl?: string; publishedAt?: string };
   contentDetails?: { relatedPlaylists: { uploads: string } };
   statistics?: {
     viewCount?: string;
@@ -123,15 +123,38 @@ export type Video = {
   published?: string;
   views?: string;
   duration?: string;
-  uploadedToPlaylist?:string; scheduledAt?:string; publishedAt?:string;
-  description?:string; tags?:string; thumbnail?:string; url?:string; privacy?:string; uploadStatus?:string;
-  categoryId?:string; likes?:number; comments?:number; broadcast?:string;
+  uploadedToPlaylist?: string;
+  scheduledAt?: string;
+  publishedAt?: string;
+  description?: string;
+  tags?: string;
+  thumbnail?: string;
+  url?: string;
+  privacy?: string;
+  uploadStatus?: string;
+  categoryId?: string;
+  likes?: number;
+  comments?: number;
+  broadcast?: string;
 };
 type RawVideo = {
   id: string;
-  snippet: { title: string; publishedAt: string; channelId: string; description?:string; tags?:string[]; categoryId?:string; liveBroadcastContent?:string; thumbnails?:{medium?:{url:string}} };
+  snippet: {
+    title: string;
+    publishedAt: string;
+    channelId: string;
+    description?: string;
+    tags?: string[];
+    categoryId?: string;
+    liveBroadcastContent?: string;
+    thumbnails?: { medium?: { url: string } };
+  };
   status: { privacyStatus: string; publishAt?: string; uploadStatus: string };
-  statistics?: { viewCount?: string; likeCount?:string; commentCount?:string };
+  statistics?: {
+    viewCount?: string;
+    likeCount?: string;
+    commentCount?: string;
+  };
   contentDetails: { duration: string };
 };
 export type Metrics = Record<string, number | undefined>;
@@ -172,7 +195,8 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     | "RECHECK"
     | "UPLOADS"
     | "VIDEOS"
-    | "ANALYTICS" | "REPORTING";
+    | "ANALYTICS"
+    | "REPORTING";
   function status(stage: Stage, code: number, body?: unknown) {
     check();
     if (code === 200) return;
@@ -187,7 +211,12 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
       end(stage + "-" + code + " · Channel API request failed.");
     throw Error();
   }
-  async function request(stage: Stage, url: string, init: RequestInit = {},retry=true):Promise<Response> {
+  async function request(
+    stage: Stage,
+    url: string,
+    init: RequestInit = {},
+    retry = true,
+  ): Promise<Response> {
     check();
     const r = await fetch(url, {
       ...init,
@@ -198,9 +227,9 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
       redirect: "error",
       referrerPolicy: "no-referrer",
     });
-    if(retry && [500,502,503,504].includes(r.status)){
-      await new Promise(resolve=>setTimeout(resolve,1000))
-      return request(stage,url,init,false)
+    if (retry && [500, 502, 503, 504].includes(r.status)) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return request(stage, url, init, false);
     }
     status(
       stage,
@@ -262,22 +291,37 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
   ): Promise<{ items: T[]; nextPageToken?: string }> {
     if (!confirmed) throw Error();
     const boundary = "cc_" + crypto.randomUUID();
-    const path = (kind==="reports"?"/v2/":"/youtube/v3/") + kind + "?" + new URLSearchParams(params);
-    const stage = kind==="reports"?"ANALYTICS":kind === "videos" ? "VIDEOS" : "UPLOADS";
-    const r = await request(stage, kind==="reports"?"https://youtubeanalytics.googleapis.com/batch":"https://youtube.googleapis.com/batch", {
-      method: "POST",
-      headers: { "Content-Type": "multipart/mixed; boundary=" + boundary },
-      body: [
-        "--" + boundary,
-        "Content-Type: application/http",
-        "",
-        "GET " + path + " HTTP/1.1",
-        "",
-        "",
-        "--" + boundary + "--",
-        "",
-      ].join("\r\n"),
-    });
+    const path =
+      (kind === "reports" ? "/v2/" : "/youtube/v3/") +
+      kind +
+      "?" +
+      new URLSearchParams(params);
+    const stage =
+      kind === "reports"
+        ? "ANALYTICS"
+        : kind === "videos"
+          ? "VIDEOS"
+          : "UPLOADS";
+    const r = await request(
+      stage,
+      kind === "reports"
+        ? "https://youtubeanalytics.googleapis.com/batch"
+        : "https://youtube.googleapis.com/batch",
+      {
+        method: "POST",
+        headers: { "Content-Type": "multipart/mixed; boundary=" + boundary },
+        body: [
+          "--" + boundary,
+          "Content-Type: application/http",
+          "",
+          "GET " + path + " HTTP/1.1",
+          "",
+          "",
+          "--" + boundary + "--",
+          "",
+        ].join("\r\n"),
+      },
+    );
     const raw = await r.text();
     const code = raw.match(/\r?\nHTTP\/1\.1 (\d{3})/);
     let body;
@@ -296,15 +340,17 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     do {
       if (tokens.has(page)) throw Error();
       tokens.add(page);
-      const data = await read<{ snippet?:{publishedAt:string}; contentDetails: { videoId: string } }>(
-        "playlistItems",
-        {
-          part: "snippet,contentDetails",fields:"nextPageToken,items(snippet(publishedAt),contentDetails(videoId))",
-          playlistId,
-          maxResults: "50",
-          ...(page ? { pageToken: page } : {}),
-        },
-      );
+      const data = await read<{
+        snippet?: { publishedAt: string };
+        contentDetails: { videoId: string };
+      }>("playlistItems", {
+        part: "snippet,contentDetails",
+        fields:
+          "nextPageToken,items(snippet(publishedAt),contentDetails(videoId))",
+        playlistId,
+        maxResults: "50",
+        ...(page ? { pageToken: page } : {}),
+      });
       const ids = data.items.map((i) => i.contentDetails.videoId);
       if (ids.length) {
         const result = await read<RawVideo>("videos", {
@@ -326,13 +372,28 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
               ? {
                   id,
                   title: v.snippet.title,
-                  description:v.snippet.description,tags:v.snippet.tags?.join(", "),categoryId:v.snippet.categoryId,
-                  thumbnail:v.snippet.thumbnails?.medium?.url, url:"https://www.youtube.com/watch?v="+encodeURIComponent(id),
-                  broadcast:v.snippet.liveBroadcastContent,privacy:v.status.privacyStatus,uploadStatus:v.status.uploadStatus,
-                  scheduledAt:v.status.publishAt,publishedAt:v.snippet.publishedAt,
-                  uploadedToPlaylist:data.items.find(x=>x.contentDetails.videoId===id)?.snippet?.publishedAt,
-                  likes:v.statistics?.likeCount===undefined?undefined:Number(v.statistics.likeCount),
-                  comments:v.statistics?.commentCount===undefined?undefined:Number(v.statistics.commentCount),
+                  description: v.snippet.description,
+                  tags: v.snippet.tags?.join(", "),
+                  categoryId: v.snippet.categoryId,
+                  thumbnail: v.snippet.thumbnails?.medium?.url,
+                  url:
+                    "https://www.youtube.com/watch?v=" + encodeURIComponent(id),
+                  broadcast: v.snippet.liveBroadcastContent,
+                  privacy: v.status.privacyStatus,
+                  uploadStatus: v.status.uploadStatus,
+                  scheduledAt: v.status.publishAt,
+                  publishedAt: v.snippet.publishedAt,
+                  uploadedToPlaylist: data.items.find(
+                    (x) => x.contentDetails.videoId === id,
+                  )?.snippet?.publishedAt,
+                  likes:
+                    v.statistics?.likeCount === undefined
+                      ? undefined
+                      : Number(v.statistics.likeCount),
+                  comments:
+                    v.statistics?.commentCount === undefined
+                      ? undefined
+                      : Number(v.statistics.commentCount),
                   status: scheduled
                     ? "Scheduled"
                     : v.status.privacyStatus === "public" &&
@@ -353,43 +414,81 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     } while (page);
     return Array.from(videos.values());
   }
-  async function query(params:Record<string,string>){
-    check()
-    if(confirmed!==expectedChannel)throw Error()
-    const args={...params,ids:"channel==MINE"}
-    type ResponseData={columnHeaders:{name:string}[],rows?:unknown[][]}
-    const data:ResponseData=params.filters?.includes("video==")?
-      await read("reports",args) as unknown as ResponseData:
-      await (await request("ANALYTICS","https://youtubeanalytics.googleapis.com/v2/reports?"+new URLSearchParams(args))).json()
-    check()
-    if(!data?.columnHeaders?.length)throw Error()
-    return (data.rows||[]).map(row=>Object.fromEntries(data.columnHeaders.map((c,i)=>[c.name,row[i]])))
+  async function query(params: Record<string, string>) {
+    check();
+    if (confirmed !== expectedChannel) throw Error();
+    const args = { ...params, ids: "channel==MINE" };
+    type ResponseData = {
+      columnHeaders: { name: string }[];
+      rows?: unknown[][];
+    };
+    const data: ResponseData = params.filters?.includes("video==")
+      ? ((await read("reports", args)) as unknown as ResponseData)
+      : await (
+          await request(
+            "ANALYTICS",
+            "https://youtubeanalytics.googleapis.com/v2/reports?" +
+              new URLSearchParams(args),
+          )
+        ).json();
+    check();
+    if (!data?.columnHeaders?.length) throw Error();
+    return (data.rows || []).map((row) =>
+      Object.fromEntries(data.columnHeaders.map((c, i) => [c.name, row[i]])),
+    );
   }
-  const reportingRoot="https://youtubereporting.googleapis.com"
-  async function catalog(kind:"jobs"|"reportTypes"|"reports",job=""){
-    if(!confirmed) throw Error()
-    const list:{id:string;reportTypeId?:string;name?:string;downloadUrl?:string;startTime?:string;endTime?:string;createTime?:string;expireTime?:string}[]=[]
-    const path=kind==="reports"?"jobs/"+encodeURIComponent(job)+"/reports":kind
-    const seen=new Set<string>()
-    let page=""
-    do{
-      if(seen.has(page))throw Error()
-      seen.add(page)
-      const data=await (await request("REPORTING",reportingRoot+"/v1/"+path+(page?"?pageToken="+encodeURIComponent(page):""))).json()
-      check()
-      list.push(...(data[kind]||[]))
-      page=data.nextPageToken
-    }while(page)
-    return list
+  const reportingRoot = "https://youtubereporting.googleapis.com";
+  async function catalog(kind: "jobs" | "reportTypes" | "reports", job = "") {
+    if (!confirmed) throw Error();
+    const list: {
+      id: string;
+      reportTypeId?: string;
+      name?: string;
+      downloadUrl?: string;
+      startTime?: string;
+      endTime?: string;
+      createTime?: string;
+      expireTime?: string;
+    }[] = [];
+    const path =
+      kind === "reports"
+        ? "jobs/" + encodeURIComponent(job) + "/reports"
+        : kind;
+    const seen = new Set<string>();
+    let page = "";
+    do {
+      if (seen.has(page)) throw Error();
+      seen.add(page);
+      const data = await (
+        await request(
+          "REPORTING",
+          reportingRoot +
+            "/v1/" +
+            path +
+            (page ? "?pageToken=" + encodeURIComponent(page) : ""),
+        )
+      ).json();
+      check();
+      list.push(...(data[kind] || []));
+      page = data.nextPageToken;
+    } while (page);
+    return list;
   }
-  async function download(url:string){
-    const target=new URL(url)
-    if(!confirmed||target.origin!==reportingRoot||!target.pathname.startsWith("/v1/media/")||target.username||target.password)throw Error()
-    const res=await request("REPORTING",url)
-    const bytes=await res.arrayBuffer()
-    check()
-    if(bytes.byteLength>32000000)throw Error()
-    return new TextDecoder().decode(bytes)
+  async function download(url: string) {
+    const target = new URL(url);
+    if (
+      !confirmed ||
+      target.origin !== reportingRoot ||
+      !target.pathname.startsWith("/v1/media/") ||
+      target.username ||
+      target.password
+    )
+      throw Error();
+    const res = await request("REPORTING", url);
+    const bytes = await res.arrayBuffer();
+    check();
+    if (bytes.byteLength > 32000000) throw Error();
+    return new TextDecoder().decode(bytes);
   }
   return {
     stop,
@@ -405,6 +504,8 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     },
     verify: () => identity("RECHECK"),
     library,
-    query,catalog,download,
+    query,
+    catalog,
+    download,
   };
 }

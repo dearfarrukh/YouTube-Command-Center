@@ -431,8 +431,8 @@ function App() {
         </button>
       ))}
       <p>
-        Connect to LEVEL 3D for Complete Channel Analysis (Excel workbook),
-        CSV bundle and Word summary.
+        Connect to LEVEL 3D for Complete Channel Analysis (Excel workbook), CSV
+        bundle and Word summary.
       </p>
     </>
   );
@@ -614,7 +614,8 @@ function App() {
             <h2>Studio-only insights</h2>
             <p>
               Unique, new, returning, casual and regular viewers, online times
-              and viewing overlap are unavailable here. Connect and open Reports for manual import.
+              and viewing overlap are unavailable here. Connect and open Reports
+              for manual import.
             </p>
           </article>
         </>
