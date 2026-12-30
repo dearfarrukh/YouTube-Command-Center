@@ -5,8 +5,11 @@ from urllib.parse import urlparse, parse_qs
 import json
 from pathlib import Path
 
-cid = "UCA1s7xxtDfgaD8nsnwJWGGQ"
+cid = "UCuR5LROFE29HDmLEKCZwElw"
+# Reserved for future integration. Must fail authentication in Phase 2.1.
+data_rank_hub = "UCA1s7xxtDfgaD8nsnwJWGGQ"
 errors = {
+    "data-rank-hub": "DISCOVERY-MISMATCH",
     "wrong": "DISCOVERY-MISMATCH",
     "denied": "DISCOVERY-401",
     "extra": "GIS-EXTRA",
@@ -32,6 +35,7 @@ errors = {
     "changed-title": "Local session cleared",
 }
 pre = {
+    "data-rank-hub",
     "wrong",
     "denied",
     "extra",
@@ -93,7 +97,7 @@ with sync_playwright() as p:
                     body=js.replace("GRANT", json.dumps(grant)),
                 )
             assert req.headers.get("authorization") == "Bearer synthetic"
-            assert all(x not in req.url for x in ["synthetic", "privateid", cid])
+            assert all(x not in req.url for x in ["synthetic", "privateid", cid, data_rank_hub])
             calls.append(u.path)
             if case == "denied":
                 return r.fulfill(status=401)
@@ -132,6 +136,8 @@ with sync_playwright() as p:
                         else "LEVEL 3D"
                     },
                 }
+                if case == "data-rank-hub":
+                    item["id"] = data_rank_hub
                 if case == "wrong" or (phase > 1 and case == "changed"):
                     item["id"] = "UC" + "z" * 22
                 if case == "badid":
@@ -250,7 +256,7 @@ with sync_playwright() as p:
         assert t.evaluate("!localStorage.length && !sessionStorage.length")
         if errors[case].startswith("GIS-"):
             assert not calls
-        for marker in ["synthetic", "privateid", cid]:
+        for marker in ["synthetic", "privateid", cid, data_rank_hub]:
             assert marker not in t.locator("body").inner_text() + " ".join(logs)
         if case in pre or case == "changed":
             assert all("channels" in x for x in calls)

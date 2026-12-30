@@ -4,7 +4,7 @@ export const basic = ["youtube.readonly", "yt-analytics.readonly"].map(
 );
 export const money = prefix + "yt-analytics-monetary.readonly";
 // Owner-supplied public identifier. Never authorize by display name.
-const expectedChannel = "UCA1s7xxtDfgaD8nsnwJWGGQ";
+const expectedChannel = "UCuR5LROFE29HDmLEKCZwElw";
 export type Grant = {
   error?: string;
   token_type?: string;
