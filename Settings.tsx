@@ -7,7 +7,7 @@ import { type Video } from "./youtube";
 const choices = {
   interval: ["15", "5", "10", "30", "60", "0"],
   range: ["28", "7", "90", "365", "life", "launch"],
-  zone: ["America/Los_Angeles", "America/New_York", "UTC"],
+  zone: ["America/New_York", "America/Los_Angeles", "UTC"],
   format: ["xlsx", "zip", "docx", "csv"],
   account: ["Select account", "Use Google default"],
   appearance: ["System", "Dark", "Light"],
@@ -70,6 +70,19 @@ export function Settings({
   return (
     <article>
       <h2>Device preferences</h2>
+      <details>
+        <summary>iPhone Home Screen and sign-in</summary>
+        <p>
+          In Safari, open Share → Add to Home Screen and choose Open as Web App
+          if available. Sign in within the installed app. Safari and the Home
+          Screen app may use separate sessions. Allow popups for Google.
+        </p>
+        <p>
+          Stay Signed In across restarts requires a secure server and is
+          currently unavailable. Use Renew access during an open session.
+          Reopening the app requires Google authorization.
+        </p>
+      </details>
       <p>
         Changes apply to this device. The default range applies at next sign-in.
         Analytics dates always use Pacific time.

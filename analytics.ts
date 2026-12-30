@@ -318,6 +318,27 @@ export function reader(api: Api, paid: boolean) {
         note += " · reduced metric set";
       }
       api.check();
+      if (
+        name === "Retention" &&
+        !rows.some((r) => typeof r.audienceWatchRatio === "number")
+      ) {
+        const ratios = await execute({
+          ...params,
+          metrics: "audienceWatchRatio",
+        }).catch(() => []);
+        api.check();
+        if (ratios.length) {
+          const map = new Map(rows.map((r) => [r.elapsedVideoTimeRatio, r]));
+          for (const row of ratios)
+            map.set(row.elapsedVideoTimeRatio, {
+              ...map.get(row.elapsedVideoTimeRatio),
+              ...row,
+            });
+          rows = [...map.values()];
+          note += " · watch ratio recovered separately";
+        } else if (rows.length)
+          note += " · segment counts only, watch ratio unavailable";
+      }
       if (!rows.length)
         return missing(note + " · no rows, delayed, unsupported or withheld");
       if (dim === "elapsedVideoTimeRatio")

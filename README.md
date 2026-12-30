@@ -1,6 +1,6 @@
 # YouTube Command Center 2027
 
-Phase 5 dual-channel analytics build. The initial dashboard uses fictional fixtures. Choose **Connect** to use the configured public OAuth web client ID. Use the approved Google account and compare the returned channel ID with YouTube Studio before confirming. Revenue access is optional.
+Phase 6 dual-channel analytics build. The initial dashboard uses fictional fixtures. Choose **Connect** to use the configured public OAuth web client ID. Use the approved Google account and compare the returned channel ID with YouTube Studio before confirming. Revenue access is optional.
 
 The app uses Google Identity Services and read-only YouTube scopes. Tokens and channel results stay in memory. The Google test user list and authenticated API access control access to private results. No private data belongs in this repository.
 
@@ -30,7 +30,7 @@ The old error combined expiry, authorization failures and identity validation. A
 
 MISMATCH means the ID differs from the pinned channel. EMPTY indicates no channel was returned. A 401 indicates token rejection. A 403 may indicate insufficient permissions, an API configuration issue, a quota limit or another refusal. Unrecognized server error messages are never echoed.
 
-## Phase 5 reporting
+## Phase 6 reporting
 
 Use Analytics for daily, weekly, monthly and annual trends. Choose All breakdowns for less common reports. In All Videos, use Check unranked videos before sorting by least viewed. The API limits a ranked video query to 200 entries. The optional inventory check sends individual reads for unranked eligible videos. Click a video title for its history, retention, referrals, audience and age comparison. Retention is queried for one selected video at a time. Times are Pacific calendar dates.
 
@@ -62,3 +62,13 @@ Use the same Google Cloud project, web client and registered Pages origin. If th
 3. In Reports, choose Lifetime for all available history or set a specific reporting window. Each file includes a channel prefix, period and UTC generation date. The video list includes scheduled and unpublished uploads even when the analytics period is shorter. Blank metrics are unavailable. The list includes period views and lifetime counters separately.
 4. Enable Automatic Reports reviews the active profile's missing supported jobs. Confirm only when the correct channel name appears. No job is created by signing in, switching or downloading. A separate authorization is needed to access the other channel's jobs.
 5. Run `python3 verify_dual.py` after a Pages build. This uses mocked Google responses to exercise account mismatch, session switching, inventory and daily pagination, upcoming dates, import isolation, job approvals and channel-specific exports. It cannot establish real Google account permissions or file availability.
+
+## Phase 6 stabilization
+
+The live session can be renewed from Settings and in the last five minutes before expiration. Renewal requires a Google popup and checks scopes and the signed-in channel again before replacing the in-memory grant. No background credential storage is enabled. Use Safari → Share → Add to Home Screen to install the online app. No service worker caches authenticated responses.
+
+New profiles default to New York display time. Existing saved choices are honored. YouTube Analytics dates remain Pacific and machine-readable timestamps marked UTC remain UTC. Reports → Check for new files reads existing jobs. New daily files supersede earlier matching dates. Verify the source CTR unit against Studio when a real file arrives.
+
+The Retention Coverage worksheet flags skipped and missing videos. A separate watch-ratio query is attempted when the segment response omits that metric. Empty results do not establish zero retention. Export controls show the active format, progress, cancellation and retry. The selected download briefly locks after initiation. Browser download completion remains under the control of the device.
+
+Run `python3 verify_ui.py /tmp/cc-screenshots` on a Pages build for synthetic screenshots, dimensions, duplicate download protection, cancellation and renewal tests. Keep output files outside the repository.

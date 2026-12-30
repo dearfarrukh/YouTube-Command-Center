@@ -73,7 +73,8 @@ export async function assemble({
   const rows = (k: string) => results[k]?.rows || [];
   const performance = new Map(rows("Videos").map((r) => [r.video, r]));
   const revenue = new Map(rows("Video revenue").map((r) => [r.video, r]));
-  const retention: Row[] = [];
+  const retention: Row[] = [],
+    retentionCoverage: Row[] = [];
   const omissions: Row[] = [];
   const videoRows: Row[] = [];
   for (let start = 0; start < videos.length; start += 3) {
@@ -115,7 +116,18 @@ export async function assemble({
           }
           if (!masterOnly) {
             const r = await reader.get("Retention", period, v.id);
-            if (!r.rows.length)
+            const ratios = r.rows.filter(
+              (x) =>
+                typeof x.audienceWatchRatio === "number" ||
+                typeof x.watchPercent === "number",
+            ).length;
+            retentionCoverage.push({
+              ...details,
+              segments: r.rows.length,
+              watchRatioSegments: ratios,
+              coverage: r.note,
+            });
+            if (!ratios)
               omissions.push({
                 video: v.id,
                 report: "Retention",
@@ -125,6 +137,11 @@ export async function assemble({
               retention.push({ video: v.id, ...segmentTime(row, v.duration) });
           }
         }
+        if (!masterOnly && ["Unavailable", "Scheduled"].includes(v.status))
+          retentionCoverage.push({
+            ...details,
+            coverage: "Skipped · " + v.status,
+          });
         videoRows.push(
           derived({
             ...details,
@@ -189,7 +206,7 @@ export async function assemble({
       report: "Audience retention",
       rows: retention.length,
       coverage:
-        "One query per accessible, non-scheduled video. See Missing video data.",
+        "Per-video segment requests with watch ratio fallback. See Retention Coverage for missing, partial and skipped results.",
     },
     {
       report: "Manual Studio",
@@ -215,6 +232,7 @@ export async function assemble({
     ),
     "Impressions and CTR": rows(bulk[0]),
     "Audience Retention": retention,
+    "Retention Coverage": retentionCoverage,
     "Traffic Sources": rows("Traffic sources"),
     "Search Terms": rows("Search terms"),
     "Suggested Videos": rows("Suggested videos"),

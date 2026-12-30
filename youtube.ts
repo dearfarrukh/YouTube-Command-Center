@@ -170,7 +170,7 @@ export function session(
 ) {
   const expectedChannel = profile.id;
   let token = grant.access_token;
-  const until = Date.now() + (+grant.expires_in - 30) * 1000;
+  let until = Date.now() + (+grant.expires_in - 30) * 1000;
   const ctl = new AbortController();
   function end(message: string): never {
     stop();
@@ -178,10 +178,12 @@ export function session(
     throw new Error("Session closed");
   }
   const elapsed = "SESSION-TIME · Token reached its expiry safety window.";
-  const timer = setTimeout(() => {
-    stop();
-    onEnd(elapsed);
-  }, until - Date.now());
+  const schedule = () =>
+    setTimeout(() => {
+      stop();
+      onEnd(elapsed);
+    }, until - Date.now());
+  let timer = schedule();
   function stop(revoke = false) {
     clearTimeout(timer);
     ctl.abort();
@@ -529,6 +531,25 @@ export function session(
   }
   return {
     profile,
+    expires: () => until,
+    async renew(next: Grant, paid: boolean) {
+      check();
+      if (confirmed !== expectedChannel || grantIssue(next, paid))
+        throw Error();
+      const nextExpiry = Date.now() + (Number(next.expires_in) - 30) * 1000;
+      const probe = session(profile, next, () => {});
+      try {
+        const found = await probe.discover();
+        check();
+        if (found.id !== confirmed || nextExpiry <= Date.now()) throw Error();
+        clearTimeout(timer);
+        token = next.access_token;
+        until = nextExpiry;
+        timer = schedule();
+      } finally {
+        probe.stop();
+      }
+    },
     stop,
     check,
     discover: () => identity("DISCOVERY"),

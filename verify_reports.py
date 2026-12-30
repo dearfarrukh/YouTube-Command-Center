@@ -155,7 +155,8 @@ def mock(r):
     return r.fulfill(json=report(req.url))
 
 
-with sync_playwright() as pw:
+if __name__=="__main__":
+  with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
     t = b.new_page()
     issues = []

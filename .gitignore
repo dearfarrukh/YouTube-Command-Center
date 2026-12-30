@@ -4,3 +4,5 @@ dist/
 *.csv
 *.xlsx
 *.docx
+
+__pycache__/

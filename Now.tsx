@@ -162,9 +162,10 @@ export function Now({
             <sub>Latest</sub>
           </header>
           <p>
-            Approximate public counter changes, including corrections. Studio
-            real-time data is unavailable. Gaps need samples within 10 minutes
-            of both hour boundaries.
+            App estimates from public counter changes, including corrections.
+            Studio real-time data is unavailable. Gaps need samples within 10
+            minutes of both hour boundaries. No samples are collected while the
+            app is closed.
           </p>
           <details>
             <summary>Keep snapshots across sessions</summary>

@@ -72,6 +72,22 @@ try {
   assert.equal(sheets["Subscriber Growth"].length, daily.length);
   assert.equal(sheets.Annual.length, 5);
   assert.equal(sheets.Monthly.length, 60);
+  assert.equal(sheets["Retention Coverage"].length, 300);
+  const analytics = await server.ssrLoadModule("/analytics.ts");
+  const partial = analytics.reader({
+    check() {},
+    async query(params) {
+      assert.equal(params.filters, "video==test");
+      return params.metrics === "audienceWatchRatio"
+        ? [{ elapsedVideoTimeRatio: 0.25, audienceWatchRatio: 0.72 }]
+        : [{ elapsedVideoTimeRatio: 0.25, startedWatching: 6 }];
+    },
+  }, false);
+  const recovered = await partial.get("Retention", period, "test");
+  assert.equal(recovered.rows.length, 1);
+  assert.equal(recovered.rows[0].watchPercent, 72);
+  assert.equal(recovered.rows[0].startedWatching, 6);
+  console.log("Separate retention ratio recovery PASS");
   const bytes = encodeReport(sheets, "xlsx");
   console.timeEnd("assemble and encode");
   await writeFile(process.argv[2], bytes, { flag: "wx" });

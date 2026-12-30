@@ -34,9 +34,11 @@ export function lengthOf(duration?: string) {
   );
 }
 export function Videos({
+  zone,
   list,
   open,
 }: {
+  zone: string;
   list: Row[];
   open: (v: string) => void;
 }) {
@@ -105,7 +107,7 @@ export function Videos({
                         {v.published
                           ? new Date(String(v.published)).toLocaleDateString(
                               undefined,
-                              { dateStyle: "medium" },
+                              { dateStyle: "medium", timeZone: zone },
                             )
                           : "—"}{" "}
                         · {lengthOf(String(v.duration))}
@@ -242,7 +244,8 @@ export function Breakdown({
   library: Video[];
 }) {
   const [metric, M] = useState("views"),
-    [hit, H] = useState(0);
+    [hit, H] = useState(0),
+    [expanded, expand] = useState(false);
   const col = rows.some((r) => r[metric] != null)
     ? metric
     : rows.some((r) => r.viewerPercentage != null)
@@ -332,7 +335,7 @@ export function Breakdown({
           )}
         </svg>
       )}
-      <div className="duo">
+      <div className="duo distribution">
         <div className="centered">
           {name !== "Age" && (
             <Ring
@@ -349,13 +352,18 @@ export function Breakdown({
           <sub>{label(col)} · Share of displayed records</sub>
         </div>
         <div className="leaders">
-          {ranked.map((r, i) => (
+          {ranked.slice(0, expanded ? undefined : 7).map((r, i) => (
             <button
               key={i}
+              aria-pressed={focus === r}
               onFocus={() => H(i)}
               onPointerEnter={() => H(i)}
               onClick={() => H(i)}
             >
+              <i
+                className="swatch"
+                style={{ background: colors[Math.min(i, 7)] }}
+              />
               {name === "Suggested videos" && (
                 <Thumb url={library.find((v) => v.id === r[key])?.thumbnail} />
               )}
@@ -371,6 +379,22 @@ export function Breakdown({
               <b>{display(r[col])}</b>
             </button>
           ))}
+          {ranked.length > 7 && (
+            <button
+              className="link"
+              aria-expanded={expanded}
+              onClick={() => {
+                expand(!expanded);
+                H(0);
+              }}
+            >
+              {expanded
+                ? "Show fewer"
+                : "Show all " +
+                  ranked.length +
+                  " · remaining groups share gold"}
+            </button>
+          )}
         </div>
       </div>
       <p>
@@ -395,6 +419,7 @@ export function Spark({
     range = Math.max(...a) - low || 1;
   return (
     <svg
+      className="trendline"
       viewBox="0 0 180 32"
       width="100%"
       height="32"
@@ -410,7 +435,9 @@ export function Spark({
           )
           .join(" ")}
         stroke={colors[i]}
-        strokeWidth="2.4"
+        vectorEffect="non-scaling-stroke"
+        strokeLinejoin="round"
+        strokeWidth="2.6"
         fill="none"
       >
         <title>

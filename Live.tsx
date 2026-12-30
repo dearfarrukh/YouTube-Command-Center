@@ -87,6 +87,7 @@ export function Live(props: Props) {
     approve(undefined);
     wait(false);
 
+    renewState(false);
     setPaid(false);
     msg(reason);
     props.onSession("");
@@ -163,6 +164,57 @@ export function Live(props: Props) {
       document.removeEventListener("visibilitychange", verify);
     };
   }, [identity, selected, validated]);
+  const [renewing, renewState] = useState(false);
+  const [soon, remind] = useState(false);
+  useEffect(() => {
+    if (!channel || !selected || !api.current) {
+      remind(false);
+      return;
+    }
+    const inspect = () =>
+      remind((api.current?.expires() || 0) - Date.now() <= 300000);
+    inspect();
+    const timer = setInterval(inspect, 15000);
+    return () => clearInterval(timer);
+  }, [channel, selected, renewing]);
+  function renew() {
+    const current = api.current;
+    if (!current || !channel || renewing || !gis()) return;
+    const finish = (message: string) => {
+      if (api.current === current) {
+        renewState(false);
+        msg(message);
+      }
+    };
+    const fail = () =>
+      finish(
+        "Renewal incomplete. Choose the same channel before this session expires.",
+      );
+    renewState(true);
+    msg("Waiting for Google to renew access…");
+    try {
+      gis()!
+        .initTokenClient({
+          client_id: id,
+          scope: [...basic, ...(paid ? [money] : [])].join(" "),
+          include_granted_scopes: false,
+          error_callback: fail,
+          callback: async (grant) => {
+            if (current !== api.current) return;
+            if (!visible.current) return fail();
+            try {
+              await current.renew(grant, paid);
+              finish("Access renewed for " + profile.name + ".");
+            } catch {
+              fail();
+            }
+          },
+        })
+        .requestAccessToken({ prompt: "select_account" });
+    } catch {
+      fail();
+    }
+  }
   function connect() {
     if (!eligible() || busy || !gis()) return;
     wait(true);
@@ -254,6 +306,11 @@ export function Live(props: Props) {
               {channel ? sections[props.page] : "Connect " + profile.name}
             </h1>
             <div className="actions">
+              {channel && validated && (soon || props.page === 10) && (
+                <button className="primary" disabled={renewing} onClick={renew}>
+                  Renew access
+                </button>
+              )}
               {(identity || busy) && (
                 <button
                   className="outline"
@@ -287,6 +344,12 @@ export function Live(props: Props) {
               </button>
             </div>
           </header>
+          {soon && channel && !renewing && (
+            <article>
+              Access expires in under five minutes. Renew to keep this workspace
+              open.
+            </article>
+          )}
           {message && <article role="status">{message}</article>}
           {channel && !validated && (
             <article>Verifying {profile.name}…</article>
@@ -295,7 +358,7 @@ export function Live(props: Props) {
       )}
       {!selected && !channel ? null : !identity ? (
         <article>
-          <h2>Google authorization · Phase 5</h2>
+          <h2>Google authorization · Phase 6</h2>
           <p>
             Use the approved Google account for YouTube Command Center. Confirm
             the channel before loading any statistics. This session stays in
@@ -490,12 +553,13 @@ function Connected({
     (r) => r.start === p.start && r.end === p.end,
   );
   const overview = [0, 2, 4, 8, 11].includes(page);
+  const [fileCheck, recheck] = useState(0);
   useEffect(() => {
     let ok = true;
     automatic(api)
       .then(({ files, failed }) => {
         if (ok) {
-          L((old) => combine(files, old));
+          L((old) => combine(old, files));
           report(files.length + " daily files loaded · " + failed + " failed");
         }
       })
@@ -508,7 +572,7 @@ function Connected({
     return () => {
       ok = false;
     };
-  }, [api]);
+  }, [api, fileCheck]);
   const [warning, warn] = useState("");
   useEffect(() => {
     let ok = true,
@@ -615,8 +679,11 @@ function Connected({
     C("");
   }, [videoId]);
   useEffect(() => {
-    if (!busy) N("");
-  }, [page]);
+    if (!busy) {
+      N("");
+      setRetry("");
+    }
+  }, [page, videoId, p.start, p.end]);
   function open(id: string) {
     if (!library?.some((x) => x.id === id)) return;
     V(id);
@@ -740,11 +807,15 @@ function Connected({
         <h2>
           {p.start} – {p.end}
         </h2>
-        <sub>Pacific time · {profile.name} · Read only</sub>
+        <sub>
+          Analytics · Pacific time · Display · {prefs.zone} · {profile.name} ·
+          Read only
+        </sub>
       </div>
       <div className="actions">
         <select
           className="native"
+          disabled={busy}
           aria-label="Date range"
           value={days}
           onChange={(e) => range(e.target.value)}
@@ -763,6 +834,7 @@ function Connected({
         {days === "custom" && (
           <>
             <input
+              disabled={busy}
               type="date"
               aria-label="Start"
               value={from}
@@ -771,6 +843,7 @@ function Connected({
               onChange={(e) => F(e.target.value)}
             />
             <input
+              disabled={busy}
               type="date"
               aria-label="End"
               value={to}
@@ -798,16 +871,68 @@ function Connected({
       </div>
     </header>
   );
+  const [format, setFormat] = useState("");
+  const [retry, setRetry] = useState("");
+  const [locked, lock] = useState("");
+  const pending = useRef(false);
+  const last = useRef({ key: "", until: 0 });
+  const exportNames: Record<string, string> = {
+    xlsx: "Excel workbook",
+    zip: "CSV bundle",
+    docx: "Word summary",
+    csv: detail ? "Video CSV" : "Video Master List",
+  };
+  const stopExport = () => {
+    cancel.current = true;
+    abort.current?.abort();
+  };
+  const feedback = message && (
+    <div className="exporting" role="status" aria-live="polite">
+      <b>
+        {format ? exportNames[format] + " · " : ""}
+        {message}
+      </b>
+      {busy && (
+        <button className="outline" onClick={stopExport}>
+          Cancel
+        </button>
+      )}
+      {busy && format && (
+        <progress
+          aria-label="Export progress"
+          value={parseInt(message) || 0}
+          max="100"
+        />
+      )}
+      {!busy && retry && (
+        <button className="outline" onClick={() => download(retry)}>
+          Retry {exportNames[retry]}
+        </button>
+      )}
+    </div>
+  );
   function ensure() {
     api.check();
     if (cancel.current) throw Error();
   }
   async function download(mode: string) {
-    if (busy) return;
+    const signature = JSON.stringify([mode, videoId, p]);
+    if (
+      busy ||
+      pending.current ||
+      !activeRef.current ||
+      (last.current.key === signature && last.current.until > Date.now())
+    )
+      return;
+    pending.current = true;
+    setFormat(mode);
+    setRetry("");
     cancel.current = false;
     W(true);
     N("0% · Preparing report…");
     try {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      ensure();
       const sheets = await assemble({
         reader: client,
         period: p,
@@ -859,18 +984,28 @@ function Connected({
           "_generated_" +
           iso(Date.now()),
       );
+      last.current = { key: signature, until: Date.now() + 4500 };
+      lock(mode);
+      setTimeout(() => {
+        if (last.current.key === signature) lock("");
+      }, 4500);
       N(
-        "100% · Download prepared · " +
+        "100% · " +
+          exportNames[mode] +
+          " download initiated · " +
           sheets["Missing video data"].length +
           " unavailable video reports. Review Data Coverage for other limitations.",
       );
     } catch {
+      if (!cancel.current) setRetry(mode);
       N(
         cancel.current
           ? "Export cancelled."
           : "Could not finish this export. Check access or reduce the date range.",
       );
     } finally {
+      pending.current = false;
+      setFormat("");
       abort.current = null;
       W(false);
     }
@@ -892,28 +1027,32 @@ function Connected({
         Retention requires one request per eligible video. Large libraries can
         take several minutes. Switching channels cancels active downloads.
       </p>
-      <div className="actions">
-        {[
-          ["xlsx", "Excel workbook"],
-          ["zip", "CSV bundle"],
-          ["docx", "Word summary"],
-          ["csv", detail ? "Video CSV" : "Video Master List"],
-        ].map(([mode, text], i) => (
-          <button
-            key={mode}
-            className={mode !== prefs.format ? "outline" : "primary"}
-            disabled={
-              busy ||
-              sync ||
-              library === undefined ||
-              (!library && mode === "csv")
-            }
-            onClick={() => download(mode)}
-          >
-            {text}
-          </button>
-        ))}
+      <div className="actions exportActions" aria-busy={!!format}>
+        {Object.entries(exportNames)
+          .sort(
+            ([a], [b]) =>
+              Number(b === prefs.format) - Number(a === prefs.format),
+          )
+          .map(([mode, text]) => (
+            <button
+              key={mode}
+              className={mode === format ? "primary" : "outline"}
+              aria-pressed={mode === format}
+              disabled={
+                busy ||
+                sync ||
+                locked === mode ||
+                library === undefined ||
+                (!library && mode === "csv")
+              }
+              onClick={() => download(mode)}
+            >
+              {mode === format && <i className="spinner" aria-hidden="true" />}
+              {text}
+            </button>
+          ))}
       </div>
+      {feedback}
       {!library && (
         <p>
           {library === null
@@ -1009,7 +1148,12 @@ function Connected({
         </div>
       )}
       {library && (
-        <Videos key={filter + sort + query} list={list} open={open} />
+        <Videos
+          zone={prefs.zone}
+          key={filter + sort + query}
+          list={list}
+          open={open}
+        />
       )}
     </article>
   );
@@ -1038,7 +1182,15 @@ function Connected({
                 field={k}
                 i={i}
               />
-              <sub>
+              <sub
+                className={
+                  delta == null || delta === 0
+                    ? ""
+                    : +delta > 0
+                      ? "positive"
+                      : "negative"
+                }
+              >
                 {delta == null
                   ? "Comparison unavailable"
                   : (delta > 0 ? "+" : "") + display(delta) + "% vs prior"}
@@ -1083,8 +1235,10 @@ function Connected({
         {daily.length} / {1 + (Date.parse(p.end) - Date.parse(p.start)) / day}{" "}
         days · Previous equal window {rows("Previous Daily").length} days
         returned · Missing dates, partial weeks and recent delays can affect
-        comparisons. Lifetime counters include newer activity and may differ
-        after view adjustments.
+        comparisons. Snapshot counters include activity after the Pacific
+        reporting cutoff. Analytics can lag, omit dates or reflect later
+        adjustments. Subscriber totals are rounded and cannot be reconstructed
+        exactly from daily changes.
       </sub>
       {cards}
       <Summary
@@ -1502,7 +1656,33 @@ function Connected({
       return (
         <>
           {exports}
-          <article>{status}</article>
+          <article>
+            <header>
+              <h2>Reporting files · {profile.name}</h2>
+              <button
+                className="outline"
+                disabled={sync || busy}
+                onClick={() => {
+                  syncing(true);
+                  report("Checking available jobs and files…");
+                  recheck((n) => n + 1);
+                }}
+              >
+                Check for new files
+              </button>
+            </header>
+            <p>{status}</p>
+            <p>
+              New daily files replace matching dates, including manually
+              imported days. Reapply manual unit overrides if needed. This check
+              never creates jobs.
+            </p>
+            {bulk.map((name) => (
+              <p key={name}>
+                <b>{name}</b> · {filesFor(files, name, p).note}
+              </p>
+            ))}
+          </article>
           {!sync && (
             <Imports
               api={api}
@@ -1587,7 +1767,14 @@ function Connected({
           <article>
             <h2>{video.title}</h2>
             <p>
-              {video.status} · {video.published} · {lengthOf(video.duration)}
+              {video.status} ·{" "}
+              {video.published
+                ? new Date(video.published).toLocaleString(undefined, {
+                    timeZone: prefs.zone,
+                    timeZoneName: "short",
+                  })
+                : "—"}{" "}
+              · {lengthOf(video.duration)}
             </p>
             <details>
               <summary>Video metadata</summary>
@@ -1712,21 +1899,7 @@ function Connected({
         />
       )}
       {![7, 10].includes(page) && dates}
-      {(busy || message) && (
-        <article role="status">
-          {message}
-          {busy && (
-            <button
-              onClick={() => {
-                cancel.current = true;
-                abort.current?.abort();
-              }}
-            >
-              Cancel
-            </button>
-          )}
-        </article>
-      )}
+      {![1, 9, 11].includes(page) && feedback}
       {content()}
       {valid && ![7, 10].includes(page) && availability}
     </>
