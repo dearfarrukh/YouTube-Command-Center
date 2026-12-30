@@ -140,7 +140,7 @@ export async function assemble({
   check();
   const meta = {
     scope: id ? "Video" : "Channel",
-    channel: "LEVEL 3D",
+    channel: snapshot.channel,
     channelId: snapshot.channelId,
     selectedVideo: id || undefined,
     generatedUTC: new Date().toISOString(),
@@ -153,7 +153,20 @@ export async function assemble({
     [...performance.values()],
     [...revenue.values()],
     byVideo(rows(bulk[0])),
-  ).map((r) => ({ ...r, ...meta }));
+  ).map((r) => ({
+    ...r,
+    ...meta,
+    sourceDefinitions:
+      "Data API metadata and lifetime counts · Analytics period views, hours and subscriptions · Reporting API thumbnail reach · blanks unavailable",
+    reachCoverage: results[bulk[0]].note,
+    performanceCoverage:
+      r.views == null ? "No period views returned" : "Period views available",
+    publishedNewYork: r.published
+      ? new Date(String(r.published)).toLocaleString("sv-SE", {
+          timeZone: "America/New_York",
+        })
+      : undefined,
+  }));
   const daily = rows("Daily");
   const summary = derived({ ...rows("Overview")[0], ...rows("Revenue")[0] });
   const prior = derived({

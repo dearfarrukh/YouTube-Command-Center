@@ -409,6 +409,11 @@ export function master(
     derived({
       video: id,
       ...meta,
+      views: undefined,
+      watchHours: undefined,
+      subscribersGained: undefined,
+      impressions: undefined,
+      ctrPercent: undefined,
       lifetimeViews: count != null ? Number(count) : undefined,
       lifetimeLikes: likes,
       lifetimeComments: comments,

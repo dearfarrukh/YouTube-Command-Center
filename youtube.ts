@@ -3,8 +3,8 @@ export const basic = ["youtube.readonly", "yt-analytics.readonly"].map(
   (s) => prefix + s,
 );
 export const money = prefix + "yt-analytics-monetary.readonly";
-// Owner-supplied public identifier. Never authorize by display name.
-export const expectedChannel = "UCuR5LROFE29HDmLEKCZwElw";
+// Owner-supplied channel pins. Never authorize by display name.
+import type { Profile } from "./channels";
 export type Grant = {
   error?: string;
   token_type?: string;
@@ -107,7 +107,12 @@ function reason(body: any) {
 }
 type Channel = {
   id: string;
-  snippet: { title: string; customUrl?: string; publishedAt?: string };
+  snippet: {
+    title: string;
+    thumbnails?: { default?: { url?: string } };
+    customUrl?: string;
+    publishedAt?: string;
+  };
   contentDetails?: { relatedPlaylists: { uploads: string } };
   statistics?: {
     viewCount?: string;
@@ -158,7 +163,12 @@ type RawVideo = {
   contentDetails: { duration: string };
 };
 export type Metrics = Record<string, number | undefined>;
-export function session(grant: Grant, onEnd: (message: string) => void) {
+export function session(
+  profile: Profile,
+  grant: Grant,
+  onEnd: (message: string) => void,
+) {
+  const expectedChannel = profile.id;
   let token = grant.access_token;
   const until = Date.now() + (+grant.expires_in - 30) * 1000;
   const ctl = new AbortController();
@@ -249,7 +259,7 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
       maxResults: "50",
       part: full ? "id,snippet,contentDetails,statistics" : "id,snippet",
       fields: full
-        ? "nextPageToken,items(id,snippet(title,publishedAt),contentDetails(relatedPlaylists(uploads)),statistics)"
+        ? "nextPageToken,items(id,snippet(title,publishedAt,thumbnails),contentDetails(relatedPlaylists(uploads)),statistics)"
         : "nextPageToken,items(id,snippet(title,customUrl))",
     });
     const r = await request(
@@ -266,7 +276,9 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     if (data.nextPageToken || data.items.length > 1)
       end(
         stage +
-          "-MULTIPLE · Multiple channels returned. Select only the LEVEL 3D YouTube profile.",
+          "-MULTIPLE · Multiple channels returned. Select only the " +
+          profile.name +
+          " YouTube profile.",
       );
     if (!data.items.length)
       end(
@@ -278,7 +290,9 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     if (item.id !== expectedChannel || (confirmed && item.id !== confirmed))
       end(
         stage +
-          "-MISMATCH · The authorized YouTube profile has a different channel ID from LEVEL 3D. Check the selected Brand Account.",
+          "-MISMATCH · The authorized YouTube profile has a different channel ID from " +
+          profile.name +
+          ". Check the selected Brand Account.",
       );
     if (typeof item.snippet?.title !== "string")
       end(stage + "-TITLE · Channel title missing from the API response.");
@@ -352,7 +366,9 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
         maxResults: "50",
         ...(page ? { pageToken: page } : {}),
       });
-      const ids = data.items.map((i) => i.contentDetails.videoId);
+      const ids = [
+        ...new Set(data.items.map((i) => i.contentDetails.videoId)),
+      ].filter((id) => !videos.has(id));
       if (ids.length) {
         const result = await read<RawVideo>("videos", {
           part: "id,snippet,status,statistics,contentDetails",
@@ -423,20 +439,40 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
       columnHeaders: { name: string }[];
       rows?: unknown[][];
     };
-    const data: ResponseData = params.filters?.includes("video==")
-      ? ((await read("reports", args)) as unknown as ResponseData)
-      : await (
-          await request(
-            "ANALYTICS",
-            "https://youtubeanalytics.googleapis.com/v2/reports?" +
-              new URLSearchParams(args),
-          )
-        ).json();
-    check();
-    if (!data?.columnHeaders?.length) throw Error();
-    return (data.rows || []).map((row) =>
-      Object.fromEntries(data.columnHeaders.map((c, i) => [c.name, row[i]])),
-    );
+    async function page(args: Record<string, string>) {
+      const data: ResponseData = params.filters?.includes("video==")
+        ? ((await read("reports", args)) as unknown as ResponseData)
+        : await (
+            await request(
+              "ANALYTICS",
+              "https://youtubeanalytics.googleapis.com/v2/reports?" +
+                new URLSearchParams(args),
+            )
+          ).json();
+      check();
+      if (!data?.columnHeaders?.length) throw Error();
+      return (data.rows || []).map((row) =>
+        Object.fromEntries(data.columnHeaders.map((c, i) => [c.name, row[i]])),
+      );
+    }
+    if (params.dimensions !== "day") return page(args);
+    // Sorted day queries use one-based row offsets. Reject a repeated page
+    // instead of double-counting dates if a server ignores the offset.
+    const rows: Record<string, unknown>[] = [];
+    let last = "";
+    while (true) {
+      const batch = await page({
+        ...args,
+        startIndex: String(rows.length + 1),
+        maxResults: "200",
+      });
+      for (const row of batch) {
+        if (typeof row.day !== "string" || row.day <= last) throw Error();
+        last = row.day;
+        rows.push(row);
+      }
+      if (batch.length < 200) return rows;
+    }
   }
   const reportingRoot = "https://youtubereporting.googleapis.com";
   async function catalog(kind: "jobs" | "reportTypes" | "reports", job = "") {
@@ -492,6 +528,7 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     return new TextDecoder().decode(bytes);
   }
   return {
+    profile,
     stop,
     check,
     discover: () => identity("DISCOVERY"),

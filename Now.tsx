@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { expectedChannel, type Video } from "./youtube";
+import type { Profile } from "./channels";
+import { type Video } from "./youtube";
 import type { Row } from "./analytics";
 import { Thumb } from "./Premium";
 import { display } from "./Insights";
@@ -28,6 +29,7 @@ export function mergeHistory(samples: Sample[]) {
   return [...slots.values()];
 }
 export function Now({
+  profile,
   snapshot,
   library,
   open,
@@ -38,6 +40,7 @@ export function Now({
   interval,
   zone,
 }: {
+  profile: Profile;
   snapshot: Row;
   library?: Video[] | null;
   open: (id: string) => void;
@@ -90,7 +93,7 @@ export function Now({
     <>
       <article className="headline">
         <header>
-          <h2>LEVEL 3D · Latest totals</h2>
+          <h2>{profile.name} · Latest totals</h2>
           <button className="outline" onClick={refresh}>
             Refresh now ↻
           </button>
@@ -175,11 +178,9 @@ export function Now({
               disabled={!history.length}
               onClick={() => {
                 const a = document.createElement("a");
-                a.download = "channel-counters.json";
+                a.download = profile.prefix + "_counters.json";
                 a.href = URL.createObjectURL(
-                  new Blob([
-                    JSON.stringify({ channel: expectedChannel, history }),
-                  ]),
+                  new Blob([JSON.stringify({ channel: profile.id, history })]),
                 );
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(a.href), 30000);
@@ -196,10 +197,7 @@ export function Now({
                 try {
                   if (f.size > 16000000) throw Error();
                   const x = JSON.parse(await f.text());
-                  if (
-                    x.channel !== expectedChannel ||
-                    !Array.isArray(x.history)
-                  )
+                  if (x.channel !== profile.id || !Array.isArray(x.history))
                     throw Error();
                   set(mergeHistory([...x.history, ...history]));
                   N("Imported · unverified counters included");

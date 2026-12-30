@@ -5,7 +5,8 @@ import { clock } from "./Insights";
 import { Retention } from "./Retention";
 import { automatic } from "./Reports";
 import { combine } from "./bulk";
-import { useMemo, useEffect, useRef, useState } from "react";
+import { channels, type Profile } from "./channels";
+import { useLayoutEffect, useMemo, useEffect, useRef, useState } from "react";
 import { Eye, Clock3, UserRoundPlus, DollarSign } from "lucide-react";
 import {
   session,
@@ -20,6 +21,10 @@ import { day, fmt } from "./data";
 type Client = ReturnType<typeof session>;
 type Identity = Awaited<ReturnType<Client["discover"]>>;
 type Props = {
+  profile: Profile;
+  selected: boolean;
+  select: (profile: Profile) => void;
+  onSession: (logo: string) => void;
   page: number;
   query: string;
   go: (i: number) => void;
@@ -44,6 +49,25 @@ function Summary({ items }: { items: Record<string, string> }) {
   );
 }
 export function Live(props: Props) {
+  const { profile, selected } = props;
+  const visible = useRef(selected);
+  const [validated, validate] = useState(true);
+  const picker = (
+    <select
+      className="native"
+      aria-label="Channel"
+      value={profile.id}
+      onChange={(e) =>
+        props.select(channels.find((c) => c.id === e.target.value)!)
+      }
+    >
+      {channels.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </select>
+  );
   const id =
       "263038842093-jdvomql6kueu471ei80rjshotfg6ccqd.apps.googleusercontent.com",
     [paid, setPaid] = useState(false),
@@ -65,20 +89,30 @@ export function Live(props: Props) {
 
     setPaid(false);
     msg(reason);
-    props.go(0);
+    props.onSession("");
+    validate(true);
+    if (visible.current) props.go(0);
     reset((n) => n + 1);
   }
   useEffect(() => {
     if (!eligible()) return;
     if (!gis()) {
-      const script = document.createElement("script");
-      script.src = scriptURL;
-      if (location.hostname === "localhost" && !location.search)
-        script.referrerPolicy = "no-referrer-when-downgrade";
-      script.onload = () => setReady(!!gis());
-      script.onerror = () =>
-        msg("Google sign-in could not load. Check your connection and reload.");
-      document.head.append(script);
+      const existing = document.querySelector<HTMLScriptElement>(
+        'script[src="' + scriptURL + '"]',
+      );
+      const script = existing || document.createElement("script");
+      if (!existing) {
+        script.src = scriptURL;
+        if (location.hostname === "localhost" && !location.search)
+          script.referrerPolicy = "no-referrer-when-downgrade";
+      }
+      script.addEventListener("load", () => setReady(!!gis()), { once: true });
+      script.addEventListener(
+        "error",
+        () => msg("Google sign-in could not load. Reload this page."),
+        { once: true },
+      );
+      if (!existing) document.head.append(script);
     }
     const hide = () => clear("Session closed.");
     window.addEventListener("pagehide", hide);
@@ -88,8 +122,32 @@ export function Live(props: Props) {
       window.removeEventListener("pagehide", hide);
     };
   }, []);
+  useLayoutEffect(() => {
+    visible.current = selected;
+    if (!selected) {
+      if (channel) validate(false);
+      else if (busy || identity) clear("");
+      return;
+    }
+    const current = api.current;
+    if (channel && current && !validated) {
+      let ok = true;
+      current
+        .verify()
+        .then(() => {
+          if (ok && current === api.current) validate(true);
+        })
+        .catch(() => {
+          if (ok && current === api.current)
+            clear("Access could not be verified. Reconnect.");
+        });
+      return () => {
+        ok = false;
+      };
+    }
+  }, [selected, channel, validated]);
   useEffect(() => {
-    if (!identity) return;
+    if (!identity || !selected || !validated) return;
     const verify = () => {
       const a = api.current;
       if (a && !document.hidden)
@@ -104,7 +162,7 @@ export function Live(props: Props) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", verify);
     };
-  }, [identity]);
+  }, [identity, selected, validated]);
   function connect() {
     if (!eligible() || busy || !gis()) return;
     wait(true);
@@ -137,7 +195,7 @@ export function Live(props: Props) {
             msg(
               "Read-only scopes verified. Checking the authorized channel ID…",
             );
-            const a = session(grant, fail);
+            const a = session(profile, grant, fail);
             api.current = a;
             try {
               const found = await a.discover();
@@ -155,7 +213,9 @@ export function Live(props: Props) {
         })
         .requestAccessToken({
           prompt:
-            loadPrefs().account === "Select account" ? "select_account" : "",
+            loadPrefs(profile).account === "Select account"
+              ? "select_account"
+              : "",
         });
     } catch {
       fail();
@@ -168,6 +228,12 @@ export function Live(props: Props) {
     try {
       const full = await a.confirm(identity.id);
       if (api.current === a) {
+        const logo = full.snippet.thumbnails?.default?.url || "";
+        props.onSession(
+          /^https:\/\/yt3\.(ggpht|googleusercontent)\.com\//.test(logo)
+            ? logo
+            : "verified",
+        );
         approve(full);
         wait(false);
       }
@@ -176,46 +242,60 @@ export function Live(props: Props) {
     }
   }
   return (
-    <div className="wrap live" key={generation}>
-      <header>
-        <h1>{channel ? sections[props.page] : "Connect LEVEL 3D"}</h1>
-        <div className="actions">
-          {(identity || busy) && (
-            <button
-              className="outline"
-              onClick={() => clear("Local session cleared.")}
-            >
-              Log out
-            </button>
+    <div
+      hidden={!selected}
+      className={selected ? "wrap live" : ""}
+      key={generation}
+    >
+      {selected && (
+        <>
+          <header>
+            <h1>
+              {channel ? sections[props.page] : "Connect " + profile.name}
+            </h1>
+            <div className="actions">
+              {(identity || busy) && (
+                <button
+                  className="outline"
+                  onClick={() => clear("Local session cleared.")}
+                >
+                  Log out
+                </button>
+              )}
+              {identity && (
+                <button
+                  className="outline"
+                  onClick={() =>
+                    clear(
+                      "Local session cleared. Google revocation requested.",
+                      true,
+                    )
+                  }
+                >
+                  Disconnect
+                </button>
+              )}
+              <button
+                title="End all channel sessions and return to demo"
+                className="outline"
+                onClick={() => {
+                  clear("");
+                  props.exit();
+                }}
+              >
+                Back to demo
+              </button>
+            </div>
+          </header>
+          {message && <article role="status">{message}</article>}
+          {channel && !validated && (
+            <article>Verifying {profile.name}…</article>
           )}
-          {identity && (
-            <button
-              className="outline"
-              onClick={() =>
-                clear(
-                  "Local session cleared. Google revocation requested.",
-                  true,
-                )
-              }
-            >
-              Disconnect
-            </button>
-          )}
-          <button
-            className="outline"
-            onClick={() => {
-              clear("");
-              props.exit();
-            }}
-          >
-            Back to demo
-          </button>
-        </div>
-      </header>
-      {message && <article role="status">{message}</article>}
-      {!identity ? (
+        </>
+      )}
+      {!selected && !channel ? null : !identity ? (
         <article>
-          <h2>Google authorization · Phase 4</h2>
+          <h2>Google authorization · Phase 5</h2>
           <p>
             Use the approved Google account for YouTube Command Center. Confirm
             the channel before loading any statistics. This session stays in
@@ -223,10 +303,7 @@ export function Live(props: Props) {
           </p>
           {eligible() ? (
             <>
-              <select className="native" aria-label="Channel">
-                <option>LEVEL 3D</option>
-                <option disabled>Data Rank Hub · pending</option>
-              </select>{" "}
+              {picker}{" "}
               <label>
                 <input
                   type="checkbox"
@@ -267,17 +344,20 @@ export function Live(props: Props) {
             {identity.id}
           </p>
           <p>
-            The ID matches the configured LEVEL 3D channel. Compare it with
-            YouTube Studio. Only continue if it belongs to your LEVEL 3D
+            The ID matches the configured {profile.name} channel. Compare it
+            with YouTube Studio. Only continue if it belongs to your{" "}
+            {profile.name}
             channel.
           </p>
           <button className="primary" onClick={confirm} disabled={busy}>
-            Confirm LEVEL 3D
+            Confirm {profile.name}
           </button>
         </article>
       ) : (
         <Connected
           {...props}
+          selected={selected && validated}
+          picker={picker}
           api={api.current!}
           channel={channel}
           paid={paid}
@@ -287,6 +367,9 @@ export function Live(props: Props) {
   );
 }
 function Connected({
+  profile,
+  selected,
+  picker,
   api,
   channel,
   paid,
@@ -295,8 +378,13 @@ function Connected({
   go,
   theme,
   setTheme,
-}: Props & { api: Client; channel: Identity; paid: boolean }) {
-  const [prefs, change] = useState(loadPrefs),
+}: Props & {
+  picker: React.ReactNode;
+  api: Client;
+  channel: Identity;
+  paid: boolean;
+}) {
+  const [prefs, change] = useState(() => loadPrefs(profile)),
     [latest, update] = useState(channel),
     [updated, time] = useState(Date.now),
     [history, keep] = useState<Sample[]>([]),
@@ -329,7 +417,15 @@ function Connected({
     },
     [],
   );
-  const cancel = useRef(false);
+  const cancel = useRef(false),
+    activeRef = useRef(selected);
+  useLayoutEffect(() => {
+    activeRef.current = selected;
+    if (!selected) {
+      cancel.current = true;
+      abort.current?.abort();
+    }
+  }, [selected]);
   const client = useMemo(() => reader(api, paid), [api, paid, refresh]);
   const created = channel.snippet.publishedAt
     ? pacific(new Date(channel.snippet.publishedAt))
@@ -462,7 +558,7 @@ function Connected({
     load(refresh > 0 || !!library);
     const timer = +prefs.interval
       ? setInterval(() => {
-          if (!document.hidden) load(true);
+          if (activeRef.current && !document.hidden) load(true);
         }, +prefs.interval * 60000)
       : undefined;
     return () => {
@@ -471,7 +567,7 @@ function Connected({
     };
   }, [api, channel, refresh, prefs.interval]);
   useEffect(() => {
-    if (!valid || ((detail || ret) && !videoId)) return;
+    if (!selected || !valid || ((detail || ret) && !videoId)) return;
     let ok = true;
     const names = new Set(
       overview
@@ -482,7 +578,7 @@ function Connected({
       names.add("Devices");
       names.add("Traffic sources");
     }
-    if ([0, 1].includes(page)) {
+    if (page === 1) {
       names.add("Videos");
       names.add("Video revenue");
     }
@@ -513,7 +609,7 @@ function Connected({
     return () => {
       ok = false;
     };
-  }, [key, client, active, page, valid]);
+  }, [key, client, active, page, valid, selected]);
   useEffect(() => {
     G([]);
     C("");
@@ -540,6 +636,7 @@ function Connected({
   const daily = rows("Daily"),
     stats = latest.statistics;
   const snapshot = {
+    channel: profile.name,
     channelId: channel.id,
     snapshotUTC: new Date(updated).toISOString(),
     lifetimeViews:
@@ -643,7 +740,7 @@ function Connected({
         <h2>
           {p.start} – {p.end}
         </h2>
-        <sub>Pacific time · LEVEL 3D · Read only</sub>
+        <sub>Pacific time · {profile.name} · Read only</sub>
       </div>
       <div className="actions">
         <select
@@ -657,7 +754,9 @@ function Connected({
               Last {n} days
             </option>
           ))}
-          <option value="launch">Since relaunch · {prefs.launch}</option>
+          {prefs.launch && (
+            <option value="launch">Since relaunch · {prefs.launch}</option>
+          )}
           <option value="life">Lifetime</option>
           <option value="custom">Custom dates</option>
         </select>
@@ -747,7 +846,18 @@ function Connected({
       exportFile(
         bytes,
         mode,
-        "LEVEL-3D-" + (detail ? "video-" : "") + p.start + "-" + p.end,
+        profile.prefix +
+          (detail
+            ? "_Video_Analytics"
+            : mode === "csv"
+              ? "_Video_Master_List"
+              : "_Complete_Channel_Analytics") +
+          "_" +
+          p.start +
+          "_to_" +
+          p.end +
+          "_generated_" +
+          iso(Date.now()),
       );
       N(
         "100% · Download prepared · " +
@@ -767,6 +877,9 @@ function Connected({
   }
   const exports = (
     <article>
+      <sub>
+        {profile.name} · {profile.prefix}
+      </sub>
       <h2>
         {detail ? "Individual video report" : "Complete Channel Analysis"}
       </h2>
@@ -777,7 +890,7 @@ function Connected({
           : (library?.length ?? "—") + " inventory entries"}{" "}
         · {p.start} – {p.end}. Includes available reports and coverage notes.
         Retention requires one request per eligible video. Large libraries can
-        take several minutes.
+        take several minutes. Switching channels cancels active downloads.
       </p>
       <div className="actions">
         {[
@@ -1358,12 +1471,9 @@ function Connected({
     if (page === 10)
       return (
         <>
-          <Settings prefs={prefs} change={change} />
+          <Settings profile={profile} prefs={prefs} change={change} />
           <article>
-            <select className="native" aria-label="Channel">
-              <option>LEVEL 3D</option>
-              <option disabled>Data Rank Hub · pending</option>
-            </select>
+            {picker}
             <h2>Appearance</h2>
             <div className="tabs">
               {["Light", "Dark", "System"].map((x) => (
@@ -1377,7 +1487,7 @@ function Connected({
               ))}
             </div>
             <p>
-              LEVEL 3D verified · Read-only YouTube and Analytics{" "}
+              {profile.name} verified · Read-only YouTube and Analytics{" "}
               {paid ? "including monetary reports" : ""}. Session data and
               imports clear on logout.
             </p>
@@ -1583,11 +1693,13 @@ function Connected({
       </>
     );
   };
+  if (!selected) return null;
   return (
     <>
       {warning && <article>{warning}</article>}
       {page === 0 && (
         <Now
+          profile={profile}
           snapshot={snapshot}
           interval={prefs.interval}
           zone={prefs.zone}

@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import { expectedChannel } from "./youtube";
+
 import { bulk, day, iso, type Period, type Row } from "./analytics";
 export type FileSet = {
   kind: string;
@@ -17,6 +17,7 @@ export function parseBulk(
   csv: string,
   source: string,
   unit: string,
+  expectedChannel: string,
 ): FileSet[] {
   const parsed = Papa.parse<Record<string, string>>(
     csv.trim().replace(/^\uFEFF/, ""),
@@ -166,7 +167,11 @@ export function filesFor(
       : "Unavailable · no matching bulk rows for these dates",
   };
 }
-export function parseStudio(csv: string, p: Period): Row[] {
+export function parseStudio(
+  csv: string,
+  p: Period,
+  expectedChannel: string,
+): Row[] {
   const result = Papa.parse<Record<string, string>>(csv.trim(), {
     header: true,
     skipEmptyLines: "greedy",

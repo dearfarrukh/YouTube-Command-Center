@@ -1,6 +1,6 @@
 # YouTube Command Center 2027
 
-Phase 4 analytics build. The initial dashboard uses fictional fixtures. Choose **Connect** to use the configured public OAuth web client ID. Use the approved Google account and compare the returned LEVEL 3D channel ID with YouTube Studio before confirming. Revenue access is optional.
+Phase 5 dual-channel analytics build. The initial dashboard uses fictional fixtures. Choose **Connect** to use the configured public OAuth web client ID. Use the approved Google account and compare the returned channel ID with YouTube Studio before confirming. Revenue access is optional.
 
 The app uses Google Identity Services and read-only YouTube scopes. Tokens and channel results stay in memory. The Google test user list and authenticated API access control access to private results. No private data belongs in this repository.
 
@@ -14,7 +14,7 @@ The optional VITE_PREVIEW_HOST setting is for private development builds only. L
 
 ## Authorization checks
 
-The approved public LEVEL 3D channel ID is pinned in youtube.ts. Titles and handles are informational. A successful Google Identity callback alone does not authenticate a channel. The browser checks for the expected grant type, token lifetime and exact requested scopes, then sends the bearer token only in an authorization header for Google API calls. YouTube validates the token and returns the signed-in profile through channels.list with mine=true and part=id,snippet. Only one matching channel is accepted. After the owner confirms, the app rechecks identity before loading statistics. Visible sessions also recheck periodically and on return.
+The two approved public channel IDs are pinned in channels.ts and verified independently by youtube.ts. Titles and handles are informational. A successful Google Identity callback alone does not authenticate a channel. The browser checks for the expected grant type, token lifetime and exact requested scopes, then sends the bearer token only in an authorization header for Google API calls. YouTube validates the token and returns the signed-in profile through channels.list with mine=true and part=id,snippet. Only one matching channel is accepted. After the owner confirms, the app rechecks identity before loading statistics. Visible sessions also recheck periodically and on return.
 
 The old error combined expiry, authorization failures and identity validation. A past session cannot be diagnosed from that text alone. The app displays a fixed diagnostic code instead. Share only the code, never a callback URL, token, raw response, HAR file or private report.
 
@@ -30,7 +30,7 @@ The old error combined expiry, authorization failures and identity validation. A
 
 MISMATCH means the ID differs from the pinned channel. EMPTY indicates no channel was returned. A 401 indicates token rejection. A 403 may indicate insufficient permissions, an API configuration issue, a quota limit or another refusal. Unrecognized server error messages are never echoed.
 
-## Phase 4 reporting
+## Phase 5 reporting
 
 Use Analytics for daily, weekly, monthly and annual trends. Choose All breakdowns for less common reports. In All Videos, use Check unranked videos before sorting by least viewed. The API limits a ranked video query to 200 entries. The optional inventory check sends individual reads for unranked eligible videos. Click a video title for its history, retention, referrals, audience and age comparison. Retention is queried for one selected video at a time. Times are Pacific calendar dates.
 
@@ -43,10 +43,22 @@ After building, run python3 verify.py and python3 verify_reports.py with Playwri
 
 ## Coverage and privacy
 
-- The live channel is pinned to LEVEL 3D. Data Rank Hub remains disabled. The session object owns its API token, confirmed identity, abort signal and timeout. React discards all reporting files, imports, analytics and workers with that session. Any future second profile needs its own pin, session and keyed workspace. The current selector cannot grant access to a second channel.
+- LEVEL 3D and Data Rank Hub have independent, in-memory sessions. Choose a channel from the live sidebar or sign-in selector. Each channel needs a separate authorization and owner confirmation. The selector shows initials until Google returns the verified channel logo. Switching removes inactive results from the page, cancels an active export and rechecks the returning session before revealing its workspace. Each workspace owns its API client, token timer, report cache, files, Studio imports, snapshots and preferences.
+- The last selected channel and non-sensitive settings are the only persistent preferences. Log out clears the selected session. Back to demo closes both sessions. A browser reload requires fresh authorization. Google selects the account. The app does not request email access or use email to establish channel ownership.
 - Log out ends the local session. Disconnect additionally requests Google revocation, which can affect other devices. Browser preferences use a channel-specific allowlist for theme, sign-in prompt, date and timezone settings, targets, refresh and download choices. No email, credentials, private reports or access tokens are stored. Automatic persistent sign-in and unattended collection would require additional infrastructure or a different authorization flow. Neither is enabled.
 - The YouTube Analytics [time dimensions](https://developers.google.com/youtube/analytics/dimensions) do not provide Studio's hourly real-time report. Latest totals come from Data API counters. The optional 50-hour JSON file holds public video and channel counters. Use only your own files. Imported samples are unverified. A 48-hour estimate needs two snapshots 48 hours apart within ten minutes. Each bar needs adjacent boundary samples. The top three require the same currently public videos at both endpoints. Timing, adjustments, visibility changes and new uploads can produce differences from Studio. No interpolation or background collection occurs.
 - Analytics dates use Pacific time. New York and UTC are available for publication times. Relaunch is a view filter only. Use Lifetime for all available dates. A delayed or incomplete period can differ from a snapshot, even for lifetime. A cumulative subscriber curve begins at zero change and excludes unreported days. YPP targets are editable and require manually verified eligible hours. They do not establish eligibility.
 - The Google [report schemas](https://developers.google.com/youtube/reporting/v1/reports/channel_reports) used are reach basic, end screens and subtitles. Basic reach avoids overlapping dimension slices. Automatic CTR imports use percentage points based on the metric definition. Confirm units against the first live file. The manual loader can normalize fractional inputs. Aggregate rates require a CTR for every positive impression count. Files can expire or be replaced. Keep owner-controlled exports private, refresh or delete stale data under [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies), and remove local copies separately. Logout cannot erase files you downloaded.
 - Device tests use synthetic channel responses in Chromium. Run `node verify_large.mjs /tmp/synthetic-export.xlsx` with an unused output filename for a local export benchmark. The test supplies 300 generated videos and five years of daily records and makes no YouTube requests. Timings exclude network, account limits and Google processing.
 - Geography uses Natural Earth via world-atlas. Small territories may only appear in the ranked list. Suggested videos show titles and thumbnails when matching accessible metadata is available.
+
+
+## Data Rank Hub activation
+
+Use the same Google Cloud project, web client and registered Pages origin. If the app's external audience is in Testing, add the second Google account to Google Auth Platform → Audience → Test users. Ensure the account has access to the channel in YouTube. No client secret, new API scope or account address belongs in the app. Use the regular browser rather than an embedded sign-in window.
+
+1. Choose Connect, then Data Rank Hub. Choose the intended account and YouTube profile. Verify the channel ID against Studio and confirm. Monetary access is optional.
+2. In Publishing Calendar, the default DRH zone is New York. Next 90 days covers today and the next 89 local dates. It lists scheduled uploads only. Month and List also include published videos and show dates without uploads. The calendar has no write controls.
+3. In Reports, choose Lifetime for all available history or set a specific reporting window. Each file includes a channel prefix, period and UTC generation date. The video list includes scheduled and unpublished uploads even when the analytics period is shorter. Blank metrics are unavailable. The list includes period views and lifetime counters separately.
+4. Enable Automatic Reports reviews the active profile's missing supported jobs. Confirm only when the correct channel name appears. No job is created by signing in, switching or downloading. A separate authorization is needed to access the other channel's jobs.
+5. Run `python3 verify_dual.py` after a Pages build. This uses mocked Google responses to exercise account mismatch, session switching, inventory and daily pagination, upcoming dates, import isolation, job approvals and channel-specific exports. It cannot establish real Google account permissions or file availability.

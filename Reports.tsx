@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { bulk, type Api, type Row, type Period } from "./analytics";
 import { parseBulk, parseStudio, combine, type FileSet } from "./bulk";
-import { expectedChannel } from "./youtube";
+
 type Catalog = Awaited<ReturnType<Api["catalog"]>>;
 async function readFiles(
   api: Api,
@@ -30,6 +30,7 @@ async function readFiles(
           await api.download(report.downloadUrl!),
           "Reporting API",
           unit,
+          api.profile.id,
         ),
       );
     } catch {
@@ -140,7 +141,7 @@ export function Imports({
   return (
     <>
       <article>
-        <h2>Reporting API</h2>
+        <h2>{api.profile.name} · Reporting API</h2>
         <button
           className="primary"
           disabled={busy}
@@ -159,7 +160,7 @@ export function Imports({
           <article>
             {pending.length ? (
               <>
-                <h2>Confirm recurring reports for LEVEL 3D</h2>
+                <h2>Confirm recurring reports for {api.profile.name}</h2>
                 <p>{pending.join(" · ")}</p>
                 <p>
                   This creates daily reporting jobs at Google. It cannot change
@@ -289,7 +290,12 @@ export function Imports({
                 for (const f of list) {
                   if (f.size > 32000000) throw Error();
                   added.push(
-                    ...parseBulk(await f.text(), "Local Reporting CSV", unit),
+                    ...parseBulk(
+                      await f.text(),
+                      "Local Reporting CSV",
+                      unit,
+                      api.profile.id,
+                    ),
                   );
                 }
                 api.check();
@@ -323,7 +329,7 @@ export function Imports({
             "data:text/csv;charset=utf-8," +
             encodeURIComponent(
               "channel_id,start,end,metric,value,unit\r\n" +
-                expectedChannel +
+                api.profile.id +
                 "," +
                 p.start +
                 "," +
@@ -346,7 +352,7 @@ export function Imports({
               if (f)
                 run(async () => {
                   if (f.size > 2000000) throw Error();
-                  const rows = parseStudio(await f.text(), p);
+                  const rows = parseStudio(await f.text(), p, api.profile.id);
                   api.check();
                   setStudio([
                     ...studio.filter(

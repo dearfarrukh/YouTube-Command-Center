@@ -2,7 +2,8 @@ import { useState } from "react";
 import { day, iso, type Row } from "./analytics";
 import { Thumb, Ring } from "./Premium";
 import { display } from "./Insights";
-import { expectedChannel, type Video } from "./youtube";
+import { type Profile, channels } from "./channels";
+import { type Video } from "./youtube";
 const choices = {
   interval: ["15", "5", "10", "30", "60", "0"],
   range: ["28", "7", "90", "365", "life", "launch"],
@@ -23,9 +24,14 @@ const defaults = {
   appearance: "System",
 };
 type Pref = typeof defaults;
-const store = "cc4." + expectedChannel;
-export function loadPrefs() {
+const storageKey = (profile: Profile) => "cc4." + profile.id;
+export function loadPrefs(profile: Profile) {
+  const store = storageKey(profile);
   const result = { ...defaults };
+  if (profile === channels[1]) {
+    result.zone = "America/New_York";
+    result.launch = "";
+  }
   try {
     const data = JSON.parse(localStorage.getItem(store) || "{}");
     for (const k of Object.keys(defaults) as (keyof Pref)[]) {
@@ -43,15 +49,20 @@ export function loadPrefs() {
   } catch {}
   return result;
 }
-export function saveTheme(appearance: string) {
+export function saveTheme(profile: Profile, appearance: string) {
   try {
-    localStorage.setItem(store, JSON.stringify({ ...loadPrefs(), appearance }));
+    localStorage.setItem(
+      storageKey(profile),
+      JSON.stringify({ ...loadPrefs(profile), appearance }),
+    );
   } catch {}
 }
 export function Settings({
+  profile,
   prefs,
   change,
 }: {
+  profile: Profile;
   prefs: Pref;
   change: (p: Pref) => void;
 }) {
@@ -70,12 +81,12 @@ export function Settings({
             const edit = (value: string) => {
               const next = {
                 ...prefs,
-                appearance: loadPrefs().appearance,
+                appearance: loadPrefs(profile).appearance,
                 [k]: value,
               };
               change(next);
               try {
-                localStorage.setItem(store, JSON.stringify(next));
+                localStorage.setItem(storageKey(profile), JSON.stringify(next));
                 S("Preferences saved");
               } catch {
                 S("Session only");
@@ -136,57 +147,72 @@ export function Calendar({
   zone: string;
   open: (id: string) => void;
 }) {
-  const local = (d: Date) =>
-    new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format(d);
+  const local = new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format;
   const today = local(new Date()),
     [focus, F] = useState(today),
     [mode, M] = useState("Month"),
     [hidden, P] = useState(false);
-  const week = mode === "Week",
-    first = week
-      ? Date.parse(focus) - day * new Date(focus).getUTCDay()
-      : Date.parse(focus.slice(0, 7) + "-01");
+  const upcoming = mode === "Next 90 days",
+    agenda = upcoming || mode === "List",
+    week = mode === "Week",
+    first = upcoming
+      ? Date.parse(today)
+      : week
+        ? Date.parse(focus) - day * new Date(focus).getUTCDay()
+        : Date.parse(focus.slice(0, 7) + "-01");
   const shift = (n: number) => {
     const d = new Date(first);
     return iso(week ? first + 7 * n * day : d.setUTCMonth(d.getUTCMonth() + n));
   };
   const dates = Array.from(
-    { length: (Date.parse(shift(1)) - first) / day },
+    { length: upcoming ? 90 : (Date.parse(shift(1)) - first) / day },
     (_, i) => iso(first + i * day),
   );
   const videos = (library || [])
     .filter(
       (v) =>
         v.published &&
-        (hidden || ["Scheduled", "Published"].includes(v.status)) &&
+        (upcoming
+          ? v.status === "Scheduled"
+          : hidden || ["Scheduled", "Published"].includes(v.status)) &&
         dates.includes(local(new Date(v.published))),
     )
     .sort((a, b) => String(a.published).localeCompare(String(b.published)));
+  const grouped = new Map<string, Video[]>();
+  for (const v of videos) {
+    const key = local(new Date(v.published!));
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key)!.push(v);
+  }
   return (
     <article>
       <header>
         <h2>
-          {new Date(first).toLocaleDateString("en", {
-            timeZone: "UTC",
-            month: "long",
-            year: "numeric",
-          })}{" "}
-          {week && " · " + dates[0] + " – " + dates.at(-1)}
+          {upcoming
+            ? "Upcoming schedule"
+            : new Date(first).toLocaleDateString("en", {
+                timeZone: "UTC",
+                month: "long",
+                year: "numeric",
+              })}{" "}
+          {(week || upcoming) && " · " + dates[0] + " – " + dates.at(-1)}
         </h2>
-        <div className="actions">
-          <button className="outline" onClick={() => F(shift(-1))}>
-            ← Previous
-          </button>
-          <button className="outline" onClick={() => F(today)}>
-            Today
-          </button>
-          <button className="outline" onClick={() => F(shift(1))}>
-            Next →
-          </button>
-        </div>
+        {!upcoming && (
+          <div className="actions">
+            <button className="outline" onClick={() => F(shift(-1))}>
+              ← Previous
+            </button>
+            <button className="outline" onClick={() => F(today)}>
+              Today
+            </button>
+            <button className="outline" onClick={() => F(shift(1))}>
+              Next →
+            </button>
+          </div>
+        )}
       </header>
       <div className="tabs">
-        {["Month", "Week", "List"].map((x) => (
+        {["Month", "Week", "List", "Next 90 days"].map((x) => (
           <button
             key={x}
             className={mode === x ? "active" : ""}
@@ -206,19 +232,28 @@ export function Calendar({
             ? "Inventory unavailable"
             : "Loading…"}
       </p>
-      <label>
-        <input type="checkbox" checked={hidden} onChange={() => P(!hidden)} />{" "}
-        Include private and unlisted uploads
-      </label>
-      <div className={mode === "List" ? "agenda" : "planner"}>
-        {mode !== "List" &&
+      {upcoming && (
+        <p>
+          {dates[0]} – {dates.at(-1)} ·{" "}
+          {library
+            ? dates.length - grouped.size + " dates without a scheduled upload"
+            : "Checking scheduled uploads"}
+        </p>
+      )}
+      {!upcoming && (
+        <label>
+          <input type="checkbox" checked={hidden} onChange={() => P(!hidden)} />{" "}
+          Include private and unlisted uploads
+        </label>
+      )}
+      <div className={agenda ? "agenda" : "planner"}>
+        {!agenda &&
           ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
             <b key={d}>{d}</b>
           ))}
         {dates.map((d, i) => {
-          const items = videos.filter(
-            (v) => local(new Date(v.published!)) === d,
-          );
+          const items = grouped.get(d) || [];
+          if (upcoming && !items.length) return null;
           return (
             <div
               className={d === today ? "today" : ""}
@@ -227,7 +262,7 @@ export function Calendar({
                 gridColumn: i ? undefined : new Date(first).getUTCDay() + 1,
               }}
             >
-              <b>{mode === "List" ? d : d.slice(-2)}</b>
+              <b>{agenda ? d : d.slice(-2)}</b>
               {!items.length && <sub>—</sub>}
               {items.map((v) => (
                 <button

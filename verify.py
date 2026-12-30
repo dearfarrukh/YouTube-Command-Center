@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 cid = "UCuR5LROFE29HDmLEKCZwElw"
-# Reserved for future integration. Must fail authentication in Phase 2.1.
+# A Data Rank Hub grant must still fail when LEVEL 3D is selected.
 data_rank_hub = "UCA1s7xxtDfgaD8nsnwJWGGQ"
 errors = {
     "data-rank-hub": "DISCOVERY-MISMATCH",

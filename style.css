@@ -1332,3 +1332,49 @@ p {
     flex-wrap: wrap;
   }
 }
+.switcher {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: 5px;
+  background: var(--bg);
+}
+.switcher .channel {
+  margin: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  gap: 10px;
+  text-align: left;
+  padding: 9px;
+}
+.switcher .channel[aria-pressed="true"] {
+  background: var(--paper);
+  box-shadow: 0 2px 9px #2019580d;
+  border-color: var(--line);
+}
+.switcher .channel:hover {
+  border-color: var(--purple);
+}
+.switcher .channel i {
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.switcher .channel[aria-pressed="true"] i {
+  background: var(--purple);
+  box-shadow: 0 0 0 3px var(--pale);
+}
+.switcher .channel:nth-child(2) .avatar {
+  background: linear-gradient(135deg, #267dc8, #5836b7);
+  font-size: 12px;
+}
+.switcher .avatar img {
+  width: 35px;
+  height: 35px;
+  border-radius: 50%;
+}
+.live .agenda button span {
+  white-space: normal;
+}

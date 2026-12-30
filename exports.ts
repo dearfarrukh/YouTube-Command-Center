@@ -185,7 +185,10 @@ function word(sheets: Sheets) {
       "</w:t></w:r></w:p>"
     );
   }
-  let body = para("LEVEL 3D  /  Performance summary", 36);
+  let body = para(
+    String(sheets["Channel Summary"][0].channel) + "  /  Performance summary",
+    36,
+  );
   for (const name of [
     "Channel Summary",
     "Period Comparisons",

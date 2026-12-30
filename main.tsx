@@ -119,15 +119,24 @@ function Select({
   );
 }
 import { loadPrefs, saveTheme } from "./Settings";
+import { channels, lastChannel, remember, type Profile } from "./channels";
 import { Live } from "./Live";
 function App() {
   const [live, switchLive] = useState(false);
+  const [selected, choose] = useState(lastChannel),
+    [sessions, mark] = useState<Record<string, string>>({});
+  function select(profile: Profile) {
+    choose(profile);
+    remember(profile);
+    updateTheme(loadPrefs(profile).appearance);
+    go(0);
+  }
   function connect() {
     go(0);
     switchLive(true);
   }
   const [page, P] = useState(0),
-    [theme, updateTheme] = useState(() => loadPrefs().appearance),
+    [theme, updateTheme] = useState(() => loadPrefs(selected).appearance),
     [panel, M] = useState(""),
     [range, R] = useState(ranges[1]),
     [from, F] = useState("2027-06-01"),
@@ -163,7 +172,7 @@ function App() {
     (theme === "System" && matchMedia("(prefers-color-scheme: dark)").matches);
   function T(value: string) {
     updateTheme(value);
-    saveTheme(value);
+    saveTheme(selected, value);
   }
   function go(i: number) {
     P(i);
@@ -436,7 +445,7 @@ function App() {
         </button>
       ))}
       <p>
-        Connect to LEVEL 3D for Complete Channel Analysis (Excel workbook), CSV
+        Connect a channel for Complete Channel Analysis (Excel workbook), CSV
         bundle and Word summary.
       </p>
     </>
@@ -782,19 +791,46 @@ function App() {
             </sub>
           </div>
         </div>
-        <button
-          className="channel"
-          onClick={() => (live ? go(10) : M("channel"))}
-        >
-          <div className="avatar">
-            {live || channel === "LEVEL 3D" ? "L3D" : "DH"}
+        {live ? (
+          <div className="switcher" role="group" aria-label="Channels">
+            {channels.map((c) => {
+              const logo = sessions[c.id];
+              return (
+                <button
+                  key={c.id}
+                  className="channel"
+                  aria-label={c.name}
+                  aria-pressed={selected === c}
+                  onClick={() => select(c)}
+                >
+                  <div className="avatar">
+                    {logo?.startsWith("https:") ? (
+                      <img alt="" referrerPolicy="no-referrer" src={logo} />
+                    ) : (
+                      c.short
+                    )}
+                  </div>
+                  <div>
+                    {c.name}
+                    <sub>{logo ? "Connected" : "Sign in"}</sub>
+                  </div>
+                  <i aria-hidden="true" />
+                </button>
+              );
+            })}
           </div>
-          <div>
-            {live ? "LEVEL 3D" : channel}
-            <sub>{live ? "Google access" : "Demo channel"}</sub>
-          </div>
-          <ChevronsUpDown />
-        </button>
+        ) : (
+          <button className="channel" onClick={() => M("channel")}>
+            <div className="avatar">
+              {channel === "LEVEL 3D" ? "L3D" : "DH"}
+            </div>
+            <div>
+              {channel}
+              <sub>Demo channel</sub>
+            </div>
+            <ChevronsUpDown />
+          </button>
+        )}
         {icons.map((_, i) => (
           <React.Fragment key={i}>
             {[0, 2, 7].includes(i) && (
@@ -832,7 +868,7 @@ function App() {
           {live ? (
             <button className="demo" onClick={() => go(10)}>
               <ShieldCheck />
-              Live mode
+              {selected.short} · Live
             </button>
           ) : (
             <>
@@ -856,18 +892,30 @@ function App() {
             aria-label="Channel menu"
             onClick={() => (live ? go(10) : M("channel"))}
           >
-            L3
+            {live ? selected.short : "L3"}
           </button>
         </div>
         {live ? (
-          <Live
-            page={page}
-            go={go}
-            query={query}
-            theme={theme}
-            setTheme={T}
-            exit={() => switchLive(false)}
-          />
+          channels.map((profile) => (
+            <Live
+              key={profile.id}
+              profile={profile}
+              selected={selected === profile}
+              select={select}
+              onSession={(logo) =>
+                mark((prev) => ({ ...prev, [profile.id]: logo }))
+              }
+              page={profile === selected ? page : 0}
+              go={go}
+              query={profile === selected ? query : ""}
+              theme={theme}
+              setTheme={T}
+              exit={() => {
+                mark({});
+                switchLive(false);
+              }}
+            />
+          ))
         ) : (
           <div className="wrap" key={page}>
             {detail && (
