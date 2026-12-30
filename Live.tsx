@@ -1,3 +1,10 @@
+import { Now, mergeHistory, type Sample } from "./Now";
+import { Calendar, Settings, loadPrefs, Earn } from "./Settings";
+import { Ring, Thumb, Breakdown, Videos, Spark, lengthOf } from "./Premium";
+import { clock } from "./Insights";
+import { Retention } from "./Retention";
+import { automatic } from "./Reports";
+import { combine } from "./bulk";
 import { useMemo, useEffect, useRef, useState } from "react";
 import { Eye, Clock3, UserRoundPlus, DollarSign } from "lucide-react";
 import {
@@ -37,7 +44,8 @@ function Summary({ items }: { items: Record<string, string> }) {
   );
 }
 export function Live(props: Props) {
-  const [id, setId] = useState(""),
+  const id =
+      "263038842093-jdvomql6kueu471ei80rjshotfg6ccqd.apps.googleusercontent.com",
     [paid, setPaid] = useState(false),
     [ready, setReady] = useState(!!gis()),
     [message, msg] = useState(""),
@@ -54,7 +62,7 @@ export function Live(props: Props) {
     identify(undefined);
     approve(undefined);
     wait(false);
-    setId("");
+
     setPaid(false);
     msg(reason);
     props.go(0);
@@ -145,7 +153,10 @@ export function Live(props: Props) {
             }
           },
         })
-        .requestAccessToken({ prompt: "select_account" });
+        .requestAccessToken({
+          prompt:
+            loadPrefs().account === "Select account" ? "select_account" : "",
+        });
     } catch {
       fail();
     }
@@ -172,6 +183,14 @@ export function Live(props: Props) {
           {(identity || busy) && (
             <button
               className="outline"
+              onClick={() => clear("Local session cleared.")}
+            >
+              Log out
+            </button>
+          )}
+          {identity && (
+            <button
+              className="outline"
               onClick={() =>
                 clear(
                   "Local session cleared. Google revocation requested.",
@@ -179,13 +198,13 @@ export function Live(props: Props) {
                 )
               }
             >
-              Log out
+              Disconnect
             </button>
           )}
           <button
             className="outline"
             onClick={() => {
-              clear("", true);
+              clear("");
               props.exit();
             }}
           >
@@ -196,27 +215,18 @@ export function Live(props: Props) {
       {message && <article role="status">{message}</article>}
       {!identity ? (
         <article>
-          <h2>Google authorization · Phase 3</h2>
+          <h2>Google authorization · Phase 4</h2>
           <p>
             Use the approved Google account for YouTube Command Center. Confirm
             the channel before loading any statistics. This session stays in
-            memory.
+            memory. Allow Google popups in your regular browser on this device.
           </p>
           {eligible() ? (
             <>
-              <label>
-                Web client ID
-                <input
-                  className="row"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busy}
-                  placeholder="263038842093-….apps.googleusercontent.com"
-                  value={id}
-                  onChange={(e) => setId(e.target.value.trim())}
-                />
-              </label>
-              <p>Authorized JavaScript origin required · {location.origin}</p>
+              <select className="native" aria-label="Channel">
+                <option>LEVEL 3D</option>
+                <option disabled>Data Rank Hub · pending</option>
+              </select>{" "}
               <label>
                 <input
                   type="checkbox"
@@ -286,8 +296,14 @@ function Connected({
   theme,
   setTheme,
 }: Props & { api: Client; channel: Identity; paid: boolean }) {
+  const [prefs, change] = useState(loadPrefs),
+    [latest, update] = useState(channel),
+    [updated, time] = useState(Date.now),
+    [history, keep] = useState<Sample[]>([]),
+    [status, report] = useState("Checking Reporting API…"),
+    [sync, syncing] = useState(true);
   const [library, setLibrary] = useState<Video[] | null>(),
-    [days, range] = useState("28"),
+    [days, range] = useState(prefs.range),
     [today] = useState(() => Date.parse(pacific(new Date()))),
     [from, F] = useState(iso(today - 28 * day)),
     [to, T] = useState(iso(today - day)),
@@ -296,9 +312,8 @@ function Connected({
     [data, D] = useState<Record<string, Result>>({}),
     [studio, M] = useState<Row[]>([]),
     [files, L] = useState<FileSet[]>([]),
-    [filter, H] = useState("All"),
+    [filter, H] = useState("Published"),
     [sort, S] = useState("Most viewed"),
-    [month, Y] = useState(iso(today).slice(0, 7)),
     [refresh, R] = useState(0),
     [busy, W] = useState(false),
     [message, N] = useState(""),
@@ -306,6 +321,14 @@ function Connected({
     [age, A] = useState(7),
     [ages, G] = useState<Row[]>([]);
   const [complete, fill] = useState<{ key: string; items: Row[] }>();
+  const abort = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      cancel.current = true;
+      abort.current?.abort();
+    },
+    [],
+  );
   const cancel = useRef(false);
   const client = useMemo(() => reader(api, paid), [api, paid, refresh]);
   const created = channel.snippet.publishedAt
@@ -315,9 +338,11 @@ function Connected({
     start:
       days === "custom"
         ? from
-        : days === "life"
-          ? created
-          : iso(today - Number(days) * day),
+        : days === "launch"
+          ? prefs.launch
+          : days === "life"
+            ? created
+            : iso(today - Number(days) * day),
     end: days === "custom" ? to : iso(today - day),
   };
   const valid =
@@ -357,7 +382,10 @@ function Connected({
             : page === 6
               ? singleVideo
               : page === 8
-                ? financial
+                ? [
+                    "Daily revenue",
+                    ...financial.filter((s) => s !== "Daily revenue"),
+                  ]
                 : [];
   const active = options.includes(tab) ? tab : options[0] || "";
   const key = JSON.stringify([p.start, p.end, videoId, refresh]);
@@ -365,27 +393,83 @@ function Connected({
   const scopeManual = studio.filter(
     (r) => r.start === p.start && r.end === p.end,
   );
-  const overview = ![7, 9, 10].includes(page) && !ret;
+  const overview = [0, 2, 4, 8, 11].includes(page);
   useEffect(() => {
     let ok = true;
-    const playlist = channel.contentDetails?.relatedPlaylists.uploads;
-    setLibrary(undefined);
-    if (!playlist) {
-      setLibrary(null);
-      return;
-    }
-    api
-      .library(playlist)
-      .then((v) => {
-        if (ok) setLibrary(v);
+    automatic(api)
+      .then(({ files, failed }) => {
+        if (ok) {
+          L((old) => combine(files, old));
+          report(files.length + " daily files loaded · " + failed + " failed");
+        }
       })
       .catch(() => {
-        if (ok) setLibrary(null);
+        if (ok) report("Automatic retrieval unavailable. Try manual import.");
+      })
+      .finally(() => {
+        if (ok) syncing(false);
       });
     return () => {
       ok = false;
     };
-  }, [api, channel, refresh]);
+  }, [api]);
+  const [warning, warn] = useState("");
+  useEffect(() => {
+    let ok = true,
+      running = false;
+    async function load(fetchNew: boolean) {
+      if (running) return;
+      running = true;
+      try {
+        const next = fetchNew ? await api.snapshot() : channel,
+          at = Date.now();
+        const playlist = next.contentDetails?.relatedPlaylists.uploads;
+        const entries = playlist
+          ? await api.library(playlist).catch(() => null)
+          : null;
+        api.check();
+        if (!ok) return;
+        update(next);
+        time(at);
+        setLibrary(entries);
+        warn(entries ? "" : "Inventory unavailable.");
+        const views = Number(next.statistics?.viewCount);
+        if (Number.isSafeInteger(views))
+          keep((old) =>
+            mergeHistory([
+              ...old,
+              {
+                at,
+                views,
+                items: Object.fromEntries(
+                  (entries || [])
+                    .filter(
+                      (v) =>
+                        v.status === "Published" &&
+                        Number.isSafeInteger(Number(v.views)),
+                    )
+                    .map((v) => [v.id, Number(v.views)]),
+                ),
+              },
+            ]),
+          );
+      } catch {
+        if (ok) warn("Refresh failed. Showing last successful counters.");
+      } finally {
+        running = false;
+      }
+    }
+    load(refresh > 0 || !!library);
+    const timer = +prefs.interval
+      ? setInterval(() => {
+          if (!document.hidden) load(true);
+        }, +prefs.interval * 60000)
+      : undefined;
+    return () => {
+      ok = false;
+      clearInterval(timer);
+    };
+  }, [api, channel, refresh, prefs.interval]);
   useEffect(() => {
     if (!valid || ((detail || ret) && !videoId)) return;
     let ok = true;
@@ -394,20 +478,30 @@ function Connected({
         ? ["Overview", "Daily", "Revenue", "Previous", "Previous Revenue"]
         : [],
     );
+    if (page === 0) {
+      names.add("Devices");
+      names.add("Traffic sources");
+    }
     if ([0, 1].includes(page)) {
       names.add("Videos");
       names.add("Video revenue");
+    }
+    if (overview) {
+      names.add("Previous Daily");
+      if (paid) names.add("Daily revenue");
     }
     if (active && specs[active]) names.add(active);
     for (const name of names) {
       const prev = name.startsWith("Previous");
       client
         .get(
-          name === "Previous"
-            ? "Overview"
-            : name === "Previous Revenue"
-              ? "Revenue"
-              : name,
+          name === "Previous Daily"
+            ? "Daily"
+            : name === "Previous"
+              ? "Overview"
+              : name === "Previous Revenue"
+                ? "Revenue"
+                : name,
           prev ? previous(p) : p,
           videoId,
         )
@@ -444,9 +538,10 @@ function Connected({
     ...rows("Previous Revenue")[0],
   });
   const daily = rows("Daily"),
-    stats = channel.statistics;
+    stats = latest.statistics;
   const snapshot = {
     channelId: channel.id,
+    snapshotUTC: new Date(updated).toISOString(),
     lifetimeViews:
       stats?.viewCount != null ? Number(stats.viewCount) : undefined,
     totalSubscribers:
@@ -504,6 +599,7 @@ function Connected({
     } catch {
       N("Inventory check stopped.");
     } finally {
+      abort.current = null;
       W(false);
     }
   }
@@ -561,6 +657,7 @@ function Connected({
               Last {n} days
             </option>
           ))}
+          <option value="launch">Since relaunch · {prefs.launch}</option>
           <option value="life">Lifetime</option>
           <option value="custom">Custom dates</option>
         </select>
@@ -610,7 +707,7 @@ function Connected({
     if (busy) return;
     cancel.current = false;
     W(true);
-    N("Preparing report…");
+    N("0% · Preparing report…");
     try {
       const sheets = await assemble({
         reader: client,
@@ -626,13 +723,34 @@ function Connected({
         mode,
       });
       ensure();
+      N("98% · Packaging download…");
+      const ctl = new AbortController();
+      abort.current = ctl;
+      const bytes = await new Promise<Uint8Array>((resolve, reject) => {
+        const worker = new Worker(
+          new URL("./report.worker.ts", import.meta.url),
+          { type: "module" },
+        );
+        const fail = () => {
+          worker.terminate();
+          reject(Error());
+        };
+        ctl.signal.addEventListener("abort", fail, { once: true });
+        worker.onmessage = (e) => {
+          worker.terminate();
+          resolve(e.data);
+        };
+        worker.onerror = fail;
+        worker.postMessage({ sheets, type: mode });
+      });
+      ensure();
       exportFile(
-        sheets,
+        bytes,
         mode,
         "LEVEL-3D-" + (detail ? "video-" : "") + p.start + "-" + p.end,
       );
       N(
-        "Download prepared · " +
+        "100% · Download prepared · " +
           sheets["Missing video data"].length +
           " unavailable video reports. Review Data Coverage for other limitations.",
       );
@@ -643,6 +761,7 @@ function Connected({
           : "Could not finish this export. Check access or reduce the date range.",
       );
     } finally {
+      abort.current = null;
       W(false);
     }
   }
@@ -669,9 +788,12 @@ function Connected({
         ].map(([mode, text], i) => (
           <button
             key={mode}
-            className={i ? "outline" : "primary"}
+            className={mode !== prefs.format ? "outline" : "primary"}
             disabled={
-              busy || library === undefined || (!library && mode === "csv")
+              busy ||
+              sync ||
+              library === undefined ||
+              (!library && mode === "csv")
             }
             onClick={() => download(mode)}
           >
@@ -721,7 +843,15 @@ function Connected({
                 "unlisted",
                 "Unavailable",
               ].map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>
+                  {x === "Published"
+                    ? "Public"
+                    : x === "private"
+                      ? "Private"
+                      : x === "unlisted"
+                        ? "Unlisted"
+                        : x}
+                </option>
               ))}
             </select>
             <select
@@ -766,37 +896,7 @@ function Connected({
         </div>
       )}
       {library && (
-        <Table
-          key={filter + sort + query}
-          rows={
-            page === 0
-              ? list
-                  .slice(0, 5)
-                  .map((r) => ({
-                    title: r.title,
-                    views: r.views,
-                    watchHours: r.watchHours,
-                    netSubscribers: r.netSubscribers,
-                    lifetimeViews: r.lifetimeViews,
-                    video: r.video,
-                  }))
-              : list
-          }
-          open={open}
-          order={[
-            "title",
-            "status",
-            "views",
-            "watchHours",
-            "netSubscribers",
-            "impressions",
-            "ctrPercent",
-            "lifetimeViews",
-            "published",
-            "duration",
-            "video",
-          ]}
-        />
+        <Videos key={filter + sort + query} list={list} open={open} />
       )}
     </article>
   );
@@ -820,6 +920,11 @@ function Connected({
                     ? "…"
                     : display(m[k])}
               </strong>
+              <Spark
+                rows={i === 3 ? rows("Daily revenue") : daily}
+                field={k}
+                i={i}
+              />
               <sub>
                 {delta == null
                   ? "Comparison unavailable"
@@ -861,12 +966,19 @@ function Connected({
         YouTube Analytics · Delayed · Latest daily row{" "}
         {daily.at(-1)?.day || "—"} · {current("Overview")?.note || "Loading…"}
       </div>
+      <sub>
+        {daily.length} / {1 + (Date.parse(p.end) - Date.parse(p.start)) / day}{" "}
+        days · Previous equal window {rows("Previous Daily").length} days
+        returned · Missing dates, partial weeks and recent delays can affect
+        comparisons. Lifetime counters include newer activity and may differ
+        after view adjustments.
+      </sub>
       {cards}
       <Summary
         items={{
           "Subscribers gained": show(m.subscribersGained),
           "Subscribers lost": show(m.subscribersLost),
-          "Avg. duration (sec)": show(m.averageViewDuration),
+          "Avg. duration": clock(m.averageViewDuration),
           "Avg. viewed (%)": show(m.averageViewPercentage),
         }}
       />
@@ -929,6 +1041,16 @@ function Connected({
           ...r,
         }))
       : chartRows;
+  const attribution = page === 4 && active === "Videos";
+  const rankedRows = attribution
+    ? visibleRows
+        .slice()
+        .sort(
+          (a, b) =>
+            Number(b.subscribersGained ?? -1) -
+            Number(a.subscribersGained ?? -1),
+        )
+    : visibleRows;
   const quick = detail
     ? [
         "Daily",
@@ -941,6 +1063,38 @@ function Connected({
         "Comparisons",
       ]
     : options.slice(0, 8);
+  const [suggestions, setSuggestions] = useState<Video[]>([]);
+  const suggestionsData = current("Suggested videos");
+  useEffect(() => {
+    let ok = true;
+    setSuggestions([]);
+    if (active === "Suggested videos" && suggestionsData) {
+      api
+        .suggestions(
+          suggestionsData.rows.map((r) => String(r.insightTrafficSourceDetail)),
+        )
+        .then((r) => {
+          if (ok) setSuggestions(r);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      ok = false;
+    };
+  }, [api, suggestionsData, active]);
+  const visual = [
+    "Countries",
+    "Devices",
+    "Gender",
+    "Age",
+    "Operating systems",
+    "Traffic sources",
+    "Search terms",
+    "Suggested videos",
+    "External",
+    "Subscription status",
+    "Content formats",
+  ].includes(active);
   const reportPanel = (
     <article>
       <header>
@@ -980,6 +1134,31 @@ function Connected({
             previous(p).end
           : selectedReport?.note || "Loading report…"}
       </p>
+      {retentionMode && video && (
+        <Retention
+          key={video.id + active + key}
+          rows={chartRows}
+          library={library || []}
+          video={video}
+          client={client}
+          p={p}
+          name={active}
+        />
+      )}
+      {visual && (
+        <Breakdown
+          key={active + key}
+          rows={visibleRows}
+          name={active}
+          library={[...(library || []), ...suggestions]}
+        />
+      )}
+      {attribution && (
+        <p>
+          Attributed subscriptions among the ranked videos by views. Complete
+          available video results are in the workbook.
+        </p>
+      )}
       {retentionMode && (
         <p>
           Position and watch percentage are derived from YouTube segment ratios.
@@ -987,7 +1166,7 @@ function Connected({
           compares videos of similar length.
         </p>
       )}
-      {active === "Demographics" && (
+      {["Demographics", "Age", "Gender"].includes(active) && (
         <p>Percentage of reported viewers. Google may withhold small groups.</p>
       )}
       {["Daily", "Subscriber growth", "Daily revenue", ...singleVideo].includes(
@@ -1014,25 +1193,40 @@ function Connected({
         "Daily revenue",
         ...singleVideo,
         "Comparisons",
-      ].includes(active) && <Bars rows={visibleRows} />}
+      ].includes(active) &&
+        !visual &&
+        !attribution && <Bars rows={visibleRows} />}
       {selectedReport && (
-        <Table
-          key={active + key}
-          rows={visibleRows}
-          open={
-            active.includes("ideo") && active !== "Suggested videos"
-              ? open
-              : undefined
-          }
-          order={[
-            "title",
-            "positionPercent",
-            "segmentEndSeconds",
-            "watchPercent",
-            "relativeRetentionPerformance",
-            "day",
-          ]}
-        />
+        <details
+          open={[
+            "Videos",
+            "Video revenue",
+            "Comparisons",
+            "Demographics",
+          ].includes(active)}
+        >
+          <summary>Detailed records</summary>
+          <Table
+            key={active + key}
+            rows={rankedRows}
+            open={
+              active.includes("ideo") && active !== "Suggested videos"
+                ? open
+                : undefined
+            }
+            order={[
+              "title",
+              ...(attribution
+                ? ["subscribersGained", "subscribersLost", "netSubscribers"]
+                : []),
+              "positionPercent",
+              "segmentEndSeconds",
+              "watchPercent",
+              "relativeRetentionPerformance",
+              "day",
+            ]}
+          />
+        </details>
       )}
     </article>
   );
@@ -1047,7 +1241,7 @@ function Connected({
           creation. Missing dates are excluded from totals. Weekly totals start
           Monday. Watch hours use minutes ÷ 60. Net subscribers equal gains
           minus losses. These are derived values. Channel totals are snapshots
-          at sign-in.
+          at the latest refresh.
         </p>
         <p>
           Lifetime starts at channel creation where available. Older history may
@@ -1160,118 +1354,55 @@ function Connected({
       {!!ages.length && <Table rows={ages} />}
     </article>
   );
-  const scheduled = library
-    ?.filter(
-      (v) => v.published && pacific(new Date(v.published)).startsWith(month),
-    )
-    .sort((a, b) => String(a.published).localeCompare(String(b.published)));
-  const calendar = (
-    <article>
-      <header>
-        <h2>Publishing calendar · Pacific</h2>
-        <input
-          type="month"
-          aria-label="Month"
-          className="outline"
-          value={month}
-          onChange={(e) => Y(e.target.value)}
-        />
-      </header>
-      <p>
-        Read-only publication and scheduled dates. Private dates may represent
-        the original upload.
-      </p>
-      {month && (
-        <div className="calendar">
-          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x) => (
-            <b key={x}>{x}</b>
-          ))}
-          {Array.from(
-            {
-              length: new Date(
-                Date.UTC(+month.slice(0, 4), +month.slice(5), 0),
-              ).getUTCDate(),
-            },
-            (_, i) => (
-              <div
-                key={i}
-                style={{
-                  gridColumn:
-                    i === 0
-                      ? new Date(month + "-01").getUTCDay() + 1
-                      : undefined,
-                }}
-              >
-                {i + 1}
-                {scheduled
-                  ?.filter(
-                    (v) =>
-                      Number(pacific(new Date(v.published!)).slice(-2)) ===
-                      i + 1,
-                  )
-                  .map((v) => (
-                    <button
-                      key={v.id}
-                      title={v.title}
-                      onClick={() => open(v.id)}
-                    >
-                      {v.status} · {v.title}
-                    </button>
-                  ))}
-              </div>
-            ),
-          )}
-        </div>
-      )}
-      <Table
-        rows={(scheduled || []).map((v) => ({
-          title: v.title,
-          status: v.status,
-          UTC: v.published,
-          video: v.id,
-        }))}
-        open={open}
-      />
-    </article>
-  );
   const content = () => {
     if (page === 10)
       return (
-        <article>
-          <h2>Appearance</h2>
-          <div className="tabs">
-            {["Light", "Dark", "System"].map((x) => (
-              <button
-                key={x}
-                className={theme === x ? "active" : ""}
-                onClick={() => setTheme(x)}
-              >
-                {x}
-              </button>
-            ))}
-          </div>
-          <p>
-            LEVEL 3D verified · Read-only YouTube and Analytics{" "}
-            {paid ? "including monetary reports" : ""}. Session data and imports
-            clear on logout.
-          </p>
-        </article>
+        <>
+          <Settings prefs={prefs} change={change} />
+          <article>
+            <select className="native" aria-label="Channel">
+              <option>LEVEL 3D</option>
+              <option disabled>Data Rank Hub · pending</option>
+            </select>
+            <h2>Appearance</h2>
+            <div className="tabs">
+              {["Light", "Dark", "System"].map((x) => (
+                <button
+                  key={x}
+                  className={theme === x ? "active" : ""}
+                  onClick={() => setTheme(x)}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+            <p>
+              LEVEL 3D verified · Read-only YouTube and Analytics{" "}
+              {paid ? "including monetary reports" : ""}. Session data and
+              imports clear on logout.
+            </p>
+          </article>
+        </>
       );
-    if (page === 7) return calendar;
+    if (page === 7)
+      return <Calendar library={library} zone={prefs.zone} open={open} />;
     if (!valid)
       return <article>Choose a valid date range ending before today.</article>;
     if (page === 9)
       return (
         <>
           {exports}
-          <Imports
-            api={api}
-            p={p}
-            files={files}
-            setFiles={L}
-            studio={studio}
-            setStudio={M}
-          />
+          <article>{status}</article>
+          {!sync && (
+            <Imports
+              api={api}
+              p={p}
+              files={files}
+              setFiles={L}
+              studio={studio}
+              setStudio={M}
+            />
+          )}
           {manual}
         </>
       );
@@ -1293,16 +1424,6 @@ function Connected({
     if (page === 0)
       return (
         <>
-          <Summary
-            items={{
-              "Total subscribers · rounded": stats?.hiddenSubscriberCount
-                ? "Hidden"
-                : show(snapshot.totalSubscribers),
-              "Lifetime views": show(snapshot.lifetimeViews),
-              "Published videos": show(snapshot.publicVideos),
-              "Scheduled · derived": show(snapshot.scheduledVideos),
-            }}
-          />
           {overviewPanel}
           <article>
             <header>
@@ -1315,8 +1436,30 @@ function Connected({
               <p>{current("Daily")?.note || "Loading activity…"}</p>
             )}
           </article>
+          <div className="duo">
+            {["Traffic sources", "Devices"].map((name, i) => (
+              <article key={name}>
+                <header>
+                  <h2>{name}</h2>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      B(name);
+                      go(i ? 3 : 5);
+                    }}
+                  >
+                    Explore →
+                  </button>
+                </header>
+                {rows(name).length ? (
+                  <Breakdown name={name} library={[]} rows={rows(name)} />
+                ) : (
+                  <p>{get(name)?.note || "Loading…"}</p>
+                )}
+              </article>
+            ))}
+          </div>
           {reachPanel}
-          {inventory}
         </>
       );
     return (
@@ -1326,6 +1469,7 @@ function Connected({
             <button className="link" onClick={() => go(1)}>
               ← All Videos
             </button>
+            <Thumb url={video?.thumbnail} />
             {selectVideo}
           </header>
         )}
@@ -1333,7 +1477,7 @@ function Connected({
           <article>
             <h2>{video.title}</h2>
             <p>
-              {video.status} · {video.published} · {video.duration} · {video.id}
+              {video.status} · {video.published} · {lengthOf(video.duration)}
             </p>
             <details>
               <summary>Video metadata</summary>
@@ -1358,22 +1502,67 @@ function Connected({
             </details>
           </article>
         )}
-        {overview && overviewPanel}
+        {(detail || page === 2) && overviewPanel}
         {page === 4 && (
           <article>
+            {m.subscribersGained != null && m.subscribersLost != null && (
+              <div className="duo">
+                <Ring
+                  parts={[+m.subscribersGained, +m.subscribersLost]}
+                  total={+m.subscribersGained + +m.subscribersLost}
+                  caption={display(m.netSubscribers) + " net"}
+                />
+                <div>
+                  🟣 Gained {display(m.subscribersGained)} · 🟢 Lost{" "}
+                  {display(m.subscribersLost)}
+                </div>
+              </div>
+            )}
             Total subscribers ·{" "}
             {stats?.hiddenSubscriberCount
               ? "Hidden"
               : show(snapshot.totalSubscribers)}{" "}
-            at sign-in
+            at latest refresh
           </article>
         )}
         {page === 8 && (
           <>
+            <Earn
+              prefs={prefs}
+              subs={snapshot.totalSubscribers}
+              hours={
+                scopeManual.find(
+                  (r) =>
+                    r.metric === "Eligible watch hours" &&
+                    typeof r.value === "number",
+                )?.value as number | undefined
+              }
+              edit={(value) =>
+                M([
+                  ...studio.filter(
+                    (r) =>
+                      !(
+                        r.start === p.start &&
+                        r.end === p.end &&
+                        r.metric === "Eligible watch hours"
+                      ),
+                  ),
+                  {
+                    ...p,
+                    source: "Manual · Studio",
+                    metric: "Eligible watch hours",
+                    value,
+                    unit: "hours",
+                  },
+                ])
+              }
+            />
             <Summary
               items={{
                 "Estimated USD": show(m.estimatedRevenue),
-                "Derived USD per 1K views": show(m.revenuePer1000ViewsUSD),
+                "RPM · derived USD per 1K views": show(
+                  m.revenuePer1000ViewsUSD,
+                ),
                 "CPM · USD": show(m.cpm),
                 "Monetized playbacks": show(m.monetizedPlaybacks),
               }}
@@ -1381,7 +1570,7 @@ function Connected({
             <article>
               {paid
                 ? "Estimates may change. Derived revenue per thousand total views uses the requested period. It can differ from Studio, especially for Shorts."
-                : "Revenue was not requested. Monetary reports require opt-in at sign-in."}{" "}
+                : "Revenue was not requested. Monetary reports require opt-in at latest refresh."}{" "}
               Ordinary watch hours do not measure YPP eligibility.
             </article>
           </>
@@ -1396,12 +1585,33 @@ function Connected({
   };
   return (
     <>
+      {warning && <article>{warning}</article>}
+      {page === 0 && (
+        <Now
+          snapshot={snapshot}
+          interval={prefs.interval}
+          zone={prefs.zone}
+          library={library}
+          updated={updated}
+          history={history}
+          set={keep}
+          refresh={() => R((x) => x + 1)}
+          open={open}
+        />
+      )}
       {![7, 10].includes(page) && dates}
       {(busy || message) && (
         <article role="status">
           {message}
           {busy && (
-            <button onClick={() => (cancel.current = true)}>Cancel</button>
+            <button
+              onClick={() => {
+                cancel.current = true;
+                abort.current?.abort();
+              }}
+            >
+              Cancel
+            </button>
           )}
         </article>
       )}

@@ -91,13 +91,16 @@ with sync_playwright() as p:
                     grant["scope"] += " unexpected"
                 if case == "badtoken":
                     grant.pop("access_token")
-                js = """window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>{window.scopes=o.scope;window.include=o.include_granted_scopes;o.callback(GRANT)}}),revoke:()=>window.revoked=true}}}"""
+                js = """window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>{window.client=o.client_id;window.scopes=o.scope;window.include=o.include_granted_scopes;o.callback(GRANT)}}),revoke:()=>window.revoked=true}}}"""
                 return r.fulfill(
                     content_type="application/javascript",
                     body=js.replace("GRANT", json.dumps(grant)),
                 )
             assert req.headers.get("authorization") == "Bearer synthetic"
             assert all(x not in req.url for x in ["synthetic", "privateid", cid, data_rank_hub])
+            if u.hostname=="youtubereporting.googleapis.com":
+                assert req.method=="GET" and u.path=="/v1/jobs"
+                return r.fulfill(json={})
             calls.append(u.path)
             if case == "denied":
                 return r.fulfill(status=401)
@@ -218,14 +221,12 @@ with sync_playwright() as p:
         t.goto("http://localhost:5173")
         t.get_by_text("Connect", exact=True).click()
         assert not calls and "1.25M" not in t.locator("body").inner_text()
-        t.get_by_label("Web client ID").fill(
-            "263038842093-test.apps.googleusercontent.com"
-        )
+        assert not t.get_by_label("Web client ID").count()
         if case == "money":
             t.get_by_role("checkbox").check()
         t.get_by_text("Continue with Google").click()
         assert (
-            t.evaluate("window.scopes").split() == scopes
+            t.evaluate("window.client").endswith(".apps.googleusercontent.com") and t.evaluate("window.scopes").split() == scopes
             and t.evaluate("window.include") is False
         )
         if case not in pre:
@@ -233,10 +234,15 @@ with sync_playwright() as p:
             assert len(calls) == 1 and "54,321" not in t.locator("body").inner_text()
             t.get_by_text("Confirm LEVEL 3D", exact=True).click()
         if case in ["logout", "expiry", "money", "changed-title", "revoked"]:
+            t.get_by_text("54,321",exact=True).first.wait_for()
+            assert "onerror" not in t.locator("body").inner_text()
+            t.locator("nav").get_by_role("button",name="All Videos").click()
+            assert t.get_by_label("Visibility").input_value()=="Published"
+            t.get_by_label("Visibility").select_option("All")
             t.locator("tbody tr").nth(1).wait_for()
             assert (
                 t.locator("tbody img").count() == 0
-                and "54,321" in t.locator("body").inner_text()
+                and "onerror" in t.locator("body").inner_text()
             )
             assert calls.count("/batch") == 4
             if case == "logout":
@@ -246,7 +252,7 @@ with sync_playwright() as p:
             if case == "revoked":
                 t.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             elif case != "expiry":
-                t.get_by_text("Log out", exact=True).click()
+                t.get_by_text("Disconnect", exact=True).click()
                 assert t.evaluate("window.revoked")
         t.get_by_role("status").filter(has_text=errors[case]).wait_for()
         assert (

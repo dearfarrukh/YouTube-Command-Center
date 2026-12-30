@@ -1,4 +1,4 @@
-"""Offline Phase 3 journeys. Intercept every URL. All data is synthetic."""
+"""Offline Phase 4 journeys. Intercept every URL. All data is synthetic."""
 
 from playwright.sync_api import sync_playwright
 from pathlib import Path
@@ -14,6 +14,7 @@ end = str(today - timedelta(days=1))
 start = str(today - timedelta(days=28))
 
 
+created=[]
 def reach(channel=cid):
     return f"date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n{end},{channel},first,100,2\n{end},{channel},second,300,6"
 
@@ -64,16 +65,24 @@ def mock(r):
             content_type="application/javascript",
             body="""window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>o.callback({access_token:'synthetic',expires_in:3600,scope:o.scope})}),revoke:()=>{}}}}""",
         )
+    if u.hostname=="i.ytimg.com":
+        assert "authorization" not in req.headers and "referer" not in req.headers
+        return r.fulfill(content_type="image/svg+xml",body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#403384"/></svg>')
     assert req.headers.get("authorization") == "Bearer synthetic"
     assert "synthetic" not in req.url and "first" not in req.url
     if u.hostname == "youtubereporting.googleapis.com":
+        if req.method=="POST":
+            body=json.loads(req.post_data)
+            assert u.path=="/v1/jobs" and body["reportTypeId"]=="channel_subtitles_a3" and not created
+            created.append(dict(body,id="added"))
+            return r.fulfill(json=created[0])
         assert req.method == "GET"
         if "media" in u.path:
             return r.fulfill(body=reach(), content_type="text/csv")
         return r.fulfill(
             json={
-                "reportTypes": [{"id": "channel_reach_basic_a1"}],
-                "jobs": [
+                "reportTypes": [{"id":"channel_subtitles_a3"},{"id":"channel_subtitles_a2"},{"id":"channel_unknown_a1"},{"id": "channel_reach_basic_a1"}],
+                "jobs": created+[
                     {
                         "id": "test",
                         "reportTypeId": "channel_reach_basic_a1",
@@ -125,7 +134,7 @@ def mock(r):
                             "channelId": cid,
                             "title": "=SUM(A1)" if id == "second" else "Space science",
                             "publishedAt": "2022-01-01T12:00:00Z",
-                            "description": "<b>text</b>",
+                            "description": "<b>text</b>", "thumbnails":{"medium":{"url":"https://i.ytimg.com/vi/test/mqdefault.jpg"}},
                         },
                         "status": {
                             "privacyStatus": "public",
@@ -165,34 +174,51 @@ with sync_playwright() as pw:
         t.get_by_text(s, exact=True).first.wait_for()
 
     click("Connect")
-    t.get_by_label("Web client ID").fill("263038842093-test.apps.googleusercontent.com")
+    assert not t.get_by_label("Web client ID").count()
     t.get_by_role("checkbox").check()
     click("Continue with Google")
     click("Confirm LEVEL 3D")
     seen("Space science")
+    t.locator(".cards strong").filter(has_text="121").wait_for()
     assert [x.strip() for x in t.locator(".cards strong").all_text_contents()] == [
         "121",
         "6",
         "9",
         "7",
     ]
+    assert t.locator(".release img").count()==2
+    t.set_viewport_size({"width":1440,"height":950})
+    t.wait_for_timeout(350)
+    t.screenshot(path="/tmp/live4.png")
+    t.set_viewport_size({"width":390,"height":844})
+    t.screenshot(path="/tmp/mobile4.png")
+    t.set_viewport_size({"width":1440,"height":950})
+    t.locator("summary").filter(has_text="Keep snapshots").click()
+    import time
+    history={"channel":cid,"history":[{"at":int(time.time()*1000)-48*3600000,"views":41200,"items":{"first":1000}}]}
+    t.locator('input[type=file]').set_input_files({"name":"data.json","mimeType":"application/json","buffer":json.dumps(history).encode()})
+    seen("2,010")
     t.get_by_label("Date range").select_option("7")
     t.get_by_label("Interval").select_option("Monthly")
     t.get_by_label("Date range").select_option("28")
     nav("Audience")
+    t.locator(".atlas").wait_for()
+    t.locator(".leaders").get_by_text("🇺🇸 United States",exact=False).first.wait_for()
     click("Demographics")
     seen("age25-34")
     click("Devices")
-    seen("MOBILE")
+    seen("Mobile")
     nav("Traffic Sources")
     click("Search terms")
     seen("synthetic term")
     nav("Video Retention")
-    seen("75")
+    t.get_by_text("Watch (%) 75",exact=False).first.wait_for()
+    t.get_by_label("Compare with").select_option("second")
+    t.get_by_label("Comparison position").wait_for()
     nav("All Videos")
     click("Space science")
     click("Retention")
-    seen("75")
+    t.get_by_text("Watch (%) 75",exact=False).first.wait_for()
 
     def fetch(label):
         with t.expect_download(timeout=60000) as dl:
@@ -210,6 +236,16 @@ with sync_playwright() as pw:
     assert len(rows(book(fetch("Excel workbook")), "All Videos")) == 1
     print("Dashboard, intervals, reports and video export PASS")
     nav("Reports")
+    assert not created
+    t.get_by_text("1 daily files loaded",exact=False).wait_for()
+    click("Enable Automatic Reports")
+    seen("channel_subtitles_a3")
+    assert not created
+    click("Confirm creation as owner")
+    t.get_by_text("1 jobs created",exact=False).wait_for()
+    click("Enable Automatic Reports")
+    seen("No missing supported jobs found.")
+    assert len(created)==1
     click("Discover reports and jobs")
     t.get_by_label("Reporting job").select_option("test")
     click("Read selected period")
@@ -282,6 +318,19 @@ with sync_playwright() as pw:
         t.set_viewport_size({"width": 390, "height": 900})
         assert t.evaluate("document.body.scrollWidth") == 390, page
         t.set_viewport_size({"width": 1440, "height": 900})
+    nav("Publishing Calendar")
+    click("Week")
+    click("Today")
+    click("List")
+    click("Month")
+    nav("Settings")
+    t.get_by_label("Display timezone").select_option("America/New_York")
+    click("Dark")
+    nav("Publishing Calendar")
+    t.get_by_text("America/New_York",exact=False).wait_for()
+    nav("Dashboard")
+    click("Refresh now ↻")
+    t.locator(".release").first.wait_for()
     assert not issues, issues
     click("Log out")
     assert "Space science" not in t.locator("body").inner_text()

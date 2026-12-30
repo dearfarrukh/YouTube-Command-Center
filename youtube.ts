@@ -199,7 +199,7 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
     | "REPORTING";
   function status(stage: Stage, code: number, body?: unknown) {
     check();
-    if (code === 200) return;
+    if (code === 200 || (stage === "REPORTING" && code === 201)) return;
     if (code === 401)
       end(
         stage +
@@ -207,6 +207,7 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
       );
     if (code === 403 || code === 429)
       end(stage + "-" + code + "-" + reason(body));
+    if (stage === "REPORTING") throw Error();
     if (stage !== "UPLOADS" && stage !== "VIDEOS" && stage !== "ANALYTICS")
       end(stage + "-" + code + " · Channel API request failed.");
     throw Error();
@@ -503,7 +504,69 @@ export function session(grant: Grant, onEnd: (message: string) => void) {
       return identity("SNAPSHOT");
     },
     verify: () => identity("RECHECK"),
+    snapshot: () => {
+      if (!confirmed) throw Error();
+      return identity("SNAPSHOT");
+    },
+    async enable(ids: string[]) {
+      if (confirmed !== expectedChannel || !navigator.locks) throw Error();
+      return navigator.locks.request(
+        "reporting-" + expectedChannel,
+        async () => {
+          const available = await catalog("reportTypes");
+          const active = await catalog("jobs");
+          const family = (s: string) => s.replace(/_a\d+$/, "");
+          const used = new Set(active.map((j) => family(j.reportTypeId || "")));
+          let created = 0;
+          for (const id of ids) {
+            if (
+              !/^channel_(reach_basic|end_screens|subtitles)_a\d+$/.test(id) ||
+              !available.some((t) => t.id === id) ||
+              used.has(family(id))
+            )
+              continue;
+            await request(
+              "REPORTING",
+              reportingRoot + "/v1/jobs",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  reportTypeId: id,
+                  name: "Command Center " + family(id),
+                }),
+              },
+              false,
+            );
+            used.add(family(id));
+            created++;
+          }
+          return created;
+        },
+      );
+    },
     library,
+    async suggestions(candidates: string[]): Promise<Video[]> {
+      const ids = candidates
+        .filter((s) => /^[A-Za-z0-9_-]{11}$/.test(s))
+        .slice(0, 25);
+      if (!ids.length) return [];
+      const { items } = await read<RawVideo>("videos", {
+        part: "snippet,status",
+        id: ids.join(","),
+        fields: "items(id,snippet(title,thumbnails),status(privacyStatus))",
+      });
+      return items
+        .filter(
+          (v) => ids.includes(v.id) && v.status.privacyStatus === "public",
+        )
+        .map((v) => ({
+          id: v.id,
+          title: v.snippet.title,
+          thumbnail: v.snippet.thumbnails?.medium?.url,
+          status: "Published",
+        }));
+    },
     query,
     catalog,
     download,

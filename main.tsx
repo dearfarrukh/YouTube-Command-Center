@@ -118,6 +118,7 @@ function Select({
     </label>
   );
 }
+import { loadPrefs, saveTheme } from "./Settings";
 import { Live } from "./Live";
 function App() {
   const [live, switchLive] = useState(false);
@@ -126,7 +127,7 @@ function App() {
     switchLive(true);
   }
   const [page, P] = useState(0),
-    [theme, T] = useState("System"),
+    [theme, updateTheme] = useState(() => loadPrefs().appearance),
     [panel, M] = useState(""),
     [range, R] = useState(ranges[1]),
     [from, F] = useState("2027-06-01"),
@@ -160,6 +161,10 @@ function App() {
   const dark =
     theme === "Dark" ||
     (theme === "System" && matchMedia("(prefers-color-scheme: dark)").matches);
+  function T(value: string) {
+    updateTheme(value);
+    saveTheme(value);
+  }
   function go(i: number) {
     P(i);
     M("");

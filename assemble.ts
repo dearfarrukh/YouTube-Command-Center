@@ -59,7 +59,11 @@ export async function assemble({
       );
   for (const name of names) {
     check();
-    progress("Reading " + name);
+    progress(
+      Math.floor((names.indexOf(name) * 20) / names.length) +
+        "% · Reading " +
+        name,
+    );
     add(name, await reader.get(name, period, id));
   }
   for (const name of bulk) add(name, filesFor(files, name, period, id));
@@ -72,45 +76,67 @@ export async function assemble({
   const retention: Row[] = [];
   const omissions: Row[] = [];
   const videoRows: Row[] = [];
-  for (let i = 0; i < videos.length; i++) {
-    check();
-    const v = videos[i];
-    progress("Video " + (i + 1) + " of " + videos.length);
-    const details: Row = { video: v.id, title: v.title };
-    if (v.status !== "Unavailable" && v.status !== "Scheduled") {
-      const need = !performance.has(v.id);
-      if (need) {
-        const r = await reader.get("Overview", period, v.id);
-        if (r.rows.length) performance.set(v.id, { ...r.rows[0], video: v.id });
-        else
-          omissions.push({
-            video: v.id,
-            report: "Performance",
-            coverage: r.note,
-          });
-      }
-      if (paid && !revenue.has(v.id)) {
-        const r = await reader.get("Revenue", period, v.id);
-        if (r.rows.length) revenue.set(v.id, { ...r.rows[0], video: v.id });
-        else
-          omissions.push({ video: v.id, report: "Revenue", coverage: r.note });
-      }
-      if (!masterOnly) {
-        const r = await reader.get("Retention", period, v.id);
-        if (!r.rows.length)
-          omissions.push({
-            video: v.id,
-            report: "Retention",
-            coverage: r.note,
-          });
-        for (const row of r.rows)
-          retention.push({ video: v.id, ...segmentTime(row, v.duration) });
-      }
-    }
-    videoRows.push(
-      derived({ ...details, ...performance.get(v.id), ...revenue.get(v.id) }),
+  for (let start = 0; start < videos.length; start += 3) {
+    await Promise.all(
+      videos.slice(start, start + 3).map(async (v, j) => {
+        const i = start + j;
+        check();
+
+        progress(
+          Math.floor(20 + (75 * i) / videos.length) +
+            "% · Video " +
+            (i + 1) +
+            " of " +
+            videos.length,
+        );
+        const details: Row = { video: v.id, title: v.title };
+        if (v.status !== "Unavailable" && v.status !== "Scheduled") {
+          const need = !performance.has(v.id);
+          if (need) {
+            const r = await reader.get("Overview", period, v.id);
+            if (r.rows.length)
+              performance.set(v.id, { ...r.rows[0], video: v.id });
+            else
+              omissions.push({
+                video: v.id,
+                report: "Performance",
+                coverage: r.note,
+              });
+          }
+          if (paid && !revenue.has(v.id)) {
+            const r = await reader.get("Revenue", period, v.id);
+            if (r.rows.length) revenue.set(v.id, { ...r.rows[0], video: v.id });
+            else
+              omissions.push({
+                video: v.id,
+                report: "Revenue",
+                coverage: r.note,
+              });
+          }
+          if (!masterOnly) {
+            const r = await reader.get("Retention", period, v.id);
+            if (!r.rows.length)
+              omissions.push({
+                video: v.id,
+                report: "Retention",
+                coverage: r.note,
+              });
+            for (const row of r.rows)
+              retention.push({ video: v.id, ...segmentTime(row, v.duration) });
+          }
+        }
+        videoRows.push(
+          derived({
+            ...details,
+            ...performance.get(v.id),
+            ...revenue.get(v.id),
+          }),
+        );
+      }),
     );
   }
+  progress("96% · Building worksheets");
+  await new Promise((resolve) => setTimeout(resolve, 20));
   check();
   const meta = {
     scope: id ? "Video" : "Channel",
@@ -253,8 +279,10 @@ export async function assemble({
     const ranked = rows("Videos").filter((r) => !ids.has(String(r.video)));
     if (ranked.length) sheets["Unmatched ranked videos"] = ranked;
   }
-  for (const unit of ["Weekly", "Monthly", "Annual"])
+  for (const unit of ["Weekly", "Monthly", "Annual"]) {
     sheets[unit] = periods(daily, unit);
+    sheets[unit + " Revenue"] = periods(rows("Daily revenue"), unit);
+  }
   for (const k of [...Object.keys(specs), "Subtitles"])
     if (
       ![

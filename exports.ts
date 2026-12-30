@@ -217,19 +217,20 @@ function word(sheets: Sheets) {
     {},
   );
 }
-export function exportFile(sheets: Sheets, type: string, name: string) {
-  const bytes =
-    type === "xlsx"
-      ? workbook(sheets)
-      : type === "docx"
-        ? word(sheets)
-        : type === "csv"
-          ? csv(sheets["All Videos"])
-          : zipSync(
-              Object.fromEntries(
-                Object.entries(sheets).map(([k, v]) => [k + ".csv", csv(v)]),
-              ),
-            );
+export function encodeReport(sheets: Sheets, type: string) {
+  return type === "xlsx"
+    ? workbook(sheets)
+    : type === "docx"
+      ? word(sheets)
+      : type === "csv"
+        ? csv(sheets["All Videos"])
+        : zipSync(
+            Object.fromEntries(
+              Object.entries(sheets).map(([k, v]) => [k + ".csv", csv(v)]),
+            ),
+          );
+}
+export function exportFile(bytes: Uint8Array, type: string, name: string) {
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
   const a = document.createElement("a");
   a.href = url;

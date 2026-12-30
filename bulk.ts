@@ -158,6 +158,10 @@ export function filesFor(
         total +
         " days with rows · " +
         sources +
+        " · " +
+        rows[0].date +
+        " – " +
+        rows.at(-1)?.date +
         (count < total ? " · partial coverage" : "")
       : "Unavailable · no matching bulk rows for these dates",
   };

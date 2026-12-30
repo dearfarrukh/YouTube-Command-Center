@@ -3,6 +3,66 @@ import { bulk, type Api, type Row, type Period } from "./analytics";
 import { parseBulk, parseStudio, combine, type FileSet } from "./bulk";
 import { expectedChannel } from "./youtube";
 type Catalog = Awaited<ReturnType<Api["catalog"]>>;
+async function readFiles(
+  api: Api,
+  job: string,
+  unit: string,
+  N: (s: string) => void,
+  p?: Period,
+) {
+  const reports = await api.catalog("reports", job);
+  const latest = new Map<string, Catalog[number]>();
+  for (const r of reports) {
+    if (!r.downloadUrl || !r.startTime) continue;
+    const date = r.startTime.slice(0, 10);
+    if (p && (date < p.start || date > p.end)) continue;
+    const prev = latest.get(date);
+    if (!prev || (prev.createTime || "") < (r.createTime || ""))
+      latest.set(date, r);
+  }
+  let failed = 0,
+    received: FileSet[] = [];
+  for (const report of latest.values()) {
+    api.check();
+    try {
+      received.push(
+        ...parseBulk(
+          await api.download(report.downloadUrl!),
+          "Reporting API",
+          unit,
+        ),
+      );
+    } catch {
+      api.check();
+      failed++;
+    }
+    N("Read " + received.length + " daily files · " + failed + " failed");
+  }
+  api.check();
+  return { received, failed };
+}
+export async function automatic(api: Api) {
+  const jobs = await api.catalog("jobs");
+  let files: FileSet[] = [],
+    failed = 0;
+  for (const j of jobs
+    .filter((j) =>
+      /^channel_(reach_basic|subtitles|end_screens)_a\d+$/.test(
+        j.reportTypeId || "",
+      ),
+    )
+    .sort((a, b) => (a.createTime || "").localeCompare(b.createTime || ""))) {
+    try {
+      const r = await readFiles(api, j.id, "Percent", () => {});
+      files = combine(files, r.received);
+      failed += r.failed;
+    } catch {
+      api.check();
+      failed++;
+    }
+  }
+  return { files, failed };
+}
 export function Imports({
   api,
   p,
@@ -26,6 +86,20 @@ export function Imports({
     [busy, B] = useState(false);
   const supported = (id: string) =>
     /^channel_(reach_basic|subtitles|end_screens)_a\d+$/.test(id);
+  const [review, R] = useState(false);
+  const family = (x: string) => x.replace(/_a\d+$/, "");
+  const pending = [
+    ...new Map(
+      (types || [])
+        .filter(
+          (t) =>
+            supported(t.id) &&
+            !jobs.some((j) => family(j.reportTypeId || "") === family(t.id)),
+        )
+        .sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }))
+        .map((t) => [family(t.id), t.id]),
+    ).values(),
+  ];
   const match = jobs.filter((x) => supported(x.reportTypeId || ""));
   async function run(task: () => Promise<string>) {
     B(true);
@@ -34,7 +108,7 @@ export function Imports({
       N(await task());
     } catch {
       N(
-        "Read failed. Check channel, dates, headers and units. Browser restrictions may prevent direct downloads. No job was created.",
+        "Read failed. Check channel, dates, headers and units. Browser restrictions may prevent direct downloads. Check existing jobs before retrying.",
       );
     } finally {
       B(false);
@@ -51,35 +125,7 @@ export function Imports({
     return types.length + " report types · " + jobs.length + " existing jobs";
   }
   async function load() {
-    const reports = await api.catalog("reports", job);
-    const latest = new Map<string, Catalog[number]>();
-    for (const r of reports) {
-      if (!r.downloadUrl || !r.startTime) continue;
-      const date = r.startTime.slice(0, 10);
-      if (date < p.start || date > p.end) continue;
-      const prev = latest.get(date);
-      if (!prev || (prev.createTime || "") < (r.createTime || ""))
-        latest.set(date, r);
-    }
-    let failed = 0,
-      received: FileSet[] = [];
-    for (const report of latest.values()) {
-      api.check();
-      try {
-        received.push(
-          ...parseBulk(
-            await api.download(report.downloadUrl!),
-            "Reporting API",
-            unit,
-          ),
-        );
-      } catch {
-        api.check();
-        failed++;
-      }
-      N("Read " + received.length + " daily files · " + failed + " failed");
-    }
-    api.check();
+    const { received, failed } = await readFiles(api, job, unit, N, p);
     setFiles(combine(files, received));
     return (
       received.length +
@@ -95,6 +141,62 @@ export function Imports({
     <>
       <article>
         <h2>Reporting API</h2>
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              R(false);
+              const result = await discover();
+              R(true);
+              return result;
+            })
+          }
+        >
+          Enable Automatic Reports
+        </button>
+        {review && (
+          <article>
+            {pending.length ? (
+              <>
+                <h2>Confirm recurring reports for LEVEL 3D</h2>
+                <p>{pending.join(" · ")}</p>
+                <p>
+                  This creates daily reporting jobs at Google. It cannot change
+                  your videos. Files may take 48 hours to appear.
+                </p>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      R(false);
+                      const count = await api.enable(pending);
+                      await discover();
+                      return (
+                        count +
+                        " jobs created. Reconnect later to collect files."
+                      );
+                    })
+                  }
+                >
+                  Confirm creation as owner
+                </button>{" "}
+                <button className="outline" onClick={() => R(false)}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <p>No missing supported jobs found.</p>
+            )}
+          </article>
+        )}
+        <p>
+          Existing daily files load on sign-in. Automatic imports use the
+          documented percentage unit. Use manual loading to override units.
+          Download private exports before files expire (typically 30 days for
+          backfill and 60 for regular reports).
+        </p>
         <p>
           Reach, end screens and subtitle files stay in this tab until logout.
           Each new daily file replaces that report type for the same day. Only

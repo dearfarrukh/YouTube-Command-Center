@@ -363,6 +363,16 @@ export function periods(rows: Row[], unit: string) {
       "shares",
       "likes",
       "estimatedRevenue",
+      "adImpressions",
+      "estimatedAdRevenue",
+      "estimatedRedPartnerRevenue",
+      "grossRevenue",
+      "monetizedPlaybacks",
+      "redViews",
+      "estimatedRedMinutesWatched",
+      "videosAddedToPlaylists",
+      "videosRemovedFromPlaylists",
+      "dislikes",
     ]) {
       if (list.every((x) => numeric(x[col]) != null))
         r[col] = list.reduce((n, x) => n + Number(x[col]), 0);
