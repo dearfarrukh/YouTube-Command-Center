@@ -431,7 +431,7 @@ function App() {
         </button>
       ))}
       <p>
-        Phase 3 will add Complete Channel Analysis (22-sheet Excel workbook),
+        Connect to LEVEL 3D for Complete Channel Analysis (Excel workbook),
         CSV bundle and Word summary.
       </p>
     </>
@@ -614,8 +614,7 @@ function App() {
             <h2>Studio-only insights</h2>
             <p>
               Unique, new, returning, casual and regular viewers, online times
-              and viewing overlap are unavailable here. Manual import is planned
-              for Phase 3.
+              and viewing overlap are unavailable here. Connect and open Reports for manual import.
             </p>
           </article>
         </>
